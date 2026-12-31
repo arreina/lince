@@ -76,6 +76,6 @@ rm rojo.png pieza.png muneco.json                          # la imagen va dentro
 if ldconfig -p 2>/dev/null | grep -q "libSDL2-2.0.so.0" || [ "$exe" = "mini.exe" ]; then
     salida="$(cd fuera/"${zip%.zip}" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_FOTOGRAMAS=3 ./"$exe" 2>&1)"
     echo "$salida" | grep -qx "imagen 8x6" || { echo "❌ repartir: el juego descomprimido no funciona"; echo "$salida"; exit 1; }
+    echo "$salida" | grep -qx "huesos 7" || { echo "❌ repartir: el personaje de huesos no va dentro"; echo "$salida"; exit 1; }
 fi
-[ -n "${salida:-}" ] && { echo "$salida" | grep -qx "huesos 7" || { echo "❌ repartir: el personaje de huesos no va dentro"; echo "$salida"; exit 1; }; }
 echo "✅ repartir: carpeta y .zip con el juego, la imagen y SDL2"
