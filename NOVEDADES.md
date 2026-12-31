@@ -3,7 +3,7 @@
 Lo que trae cada versión de Lince. La CI publica cada versión en GitHub con el
 apartado que le toca de este archivo.
 
-## Sin publicar
+## 2.14.0
 
 Juego en red, sombras, filtros de imagen y personajes hechos de huesos. Y para programar en Lince con
 una IA, y para instalar paquetes sabiendo qué hacen. Solo añade, salvo que
@@ -17,6 +17,7 @@ una IA, y para instalar paquetes sabiendo qué hacen. Solo añade, salvo que
   colores, tele y viñeta) y `juego.deformar` para hacer uno propio. No son *shaders*.
 - **Huesos**: `juego.huesos` anima un personaje hecho de piezas, con mezcla entre animaciones, giros por
   código y el punto de cada hueso (la espada en la mano).
+  Al repartir el juego, el `.json` del personaje va dentro con sus imágenes.
 - Ejemplos nuevos: `15_linterna.lince` y `16_en_red.lince`.
 - **`lince comprobar` mira también lo que se importa**: un archivo, un módulo o un paquete que no está,
   o un error de sintaxis en un archivo importado, son errores y sale con 1. Antes decía «Sintaxis

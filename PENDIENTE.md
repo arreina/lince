@@ -152,9 +152,9 @@ rompe. El orden puede cambiar si un juego de verdad (o lince-motor) pide antes o
 ### 2.4 — Luces y sombras 2D (publicada)
 - [x] Oscurecer la escena y poner luces con su color, radio y forma (antorchas, linternas, el
   brillo de un disparo), que respeten la cámara y las capas.
-- [x] Sombras que proyectan las paredes (la luz no pasa a través), sin publicar.
+- [x] Sombras que proyectan las paredes (la luz no pasa a través) (2.14.0).
 
-### Lo que faltaba para hacer cualquier juego 2D (sin publicar; lo pidió el autor)
+### Lo que faltaba para hacer cualquier juego 2D (2.14.0; lo pidió el autor)
 - [x] Juego en red (`red`), filtros de imagen (`filtro`, `deformar`) y personajes de huesos (`huesos`).
 - [ ] Probar `red` en un móvil de verdad y entre Windows y Linux.
 

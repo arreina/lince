@@ -1,4 +1,4 @@
-# 🐆 Lince — Especificación del Lenguaje v2.13
+# 🐆 Lince — Especificación del Lenguaje v2.14
 
 ## Filosofía
 

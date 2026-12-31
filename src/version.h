@@ -6,6 +6,6 @@
 #ifndef LINCE_VERSION_H
 #define LINCE_VERSION_H
 
-#define LINCE_VERSION "2.13.1"
+#define LINCE_VERSION "2.14.0"
 
 #endif /* LINCE_VERSION_H */

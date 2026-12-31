@@ -4,7 +4,7 @@
 #define LINCE_TEXTO_ESPECIFICACION_H
 
 static const char TEXTO_ESPECIFICACION[] =
-    "# 🐆 Lince — Especificación del Lenguaje v2.13\n"
+    "# 🐆 Lince — Especificación del Lenguaje v2.14\n"
     "\n"
     "## Filosofía\n"
     "\n"
