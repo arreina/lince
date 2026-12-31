@@ -7,6 +7,7 @@
 #define _GNU_SOURCE      /* timegm */
 #endif
 #include "servicios.h"
+#include "red.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1658,7 +1659,7 @@ const char *modulo_quitado(Valor *mod, const char *nombre) {
     return NULL;
 }
 
-static void registrar_modulo_diccionario(Entorno *entorno,
+void registrar_modulo_diccionario(Entorno *entorno,
     const char *nombre_mod,
     FuncionNativa *fns, int num_fns,
     const char **cnames, double *cvalues, int num_c)
@@ -2278,6 +2279,7 @@ static const struct { const char *nombre; void (*cargar)(Entorno *); } MODULOS_E
     {"bits", cargar_bits},
     {"anuncios", cargar_anuncios},
     {"compras", cargar_compras},
+    {"red", cargar_red},
 };
 #define NUM_MODULOS_ESTANDAR ((int)(sizeof(MODULOS_ESTANDAR) / sizeof(MODULOS_ESTANDAR[0])))
 
@@ -2303,7 +2305,7 @@ void modulo_cargar(const char *nombre, Entorno *entorno) {
     hay_error = 1;
     char msg[512];
     snprintf(msg, sizeof(msg),
-        "El módulo '%s' no existe. Módulos disponibles: juego, matematica, texto, archivos, tiempo, sistema, json, pruebas, bytes, bits, anuncios y compras",
+        "El módulo '%s' no existe. Módulos disponibles: juego, matematica, texto, archivos, tiempo, sistema, json, pruebas, bytes, bits, anuncios, compras y red",
         nombre);
     valor_error = valor_error_nuevo("Error", msg, 0);
 }

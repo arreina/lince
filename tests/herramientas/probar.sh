@@ -117,6 +117,11 @@ L
 funcion f(): nulo { archivos.eliminar("partida.json") }
 L
     pide "usar un módulo que importa el juego" sin_importar archivos
+    paq conectado v1 <<'L'
+importar "red"
+funcion f(): nulo { red.unirse("ejemplo.com", 4000) }
+L
+    pide "el módulo red" conectado red
     paq jugador v1 <<'L'
 importar "juego"
 funcion f(): cualquiera { devolver juego.jugar("otro.lince") }

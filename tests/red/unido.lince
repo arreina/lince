@@ -1,0 +1,49 @@
+# Uno de los que se unen: argumentos puerto, nombre y papel
+importar "red"
+importar "tiempo"
+fijo PUERTO = a_numero(argumentos()[0])
+fijo NOMBRE = argumentos()[1]
+fijo PAPEL = argumentos()[2]
+sea fin = tiempo.ahora() + 10
+funcion espera(texto tipo): cualquiera {
+    mientras tiempo.ahora() < fin {
+        sea s = red.recibir()
+        si s == nulo { tiempo.esperar(0.005) } sino si s["tipo"] == tipo { devolver s }
+        sino si s["tipo"] == "fin" { devolver s }
+    }
+    devolver {"tipo": "nada"}
+}
+si PAPEL == "buscar" {
+    sea salas = []
+    mientras salas.longitud() == 0 y tiempo.ahora() < fin { salas = red.buscar(PUERTO, {"juego": "prueba 1"}) tiempo.esperar(0.02) }
+    escribir("sala {salas[0]["sala"]} {salas[0]["jugadores"]}/{salas[0]["maximo"]}")
+    escribir("otro juego {red.buscar(PUERTO, {"juego": "otro"}).longitud()}")
+}
+red.unirse("127.0.0.1", PUERTO, {"nombre": NOMBRE, "juego": si PAPEL == "otro" { "prueba 2" } sino { "prueba 1" }})
+sea s = espera("conectado")
+si s["tipo"] == "fin" { escribir("no: {s["motivo"]}") }
+si s["tipo"] == "conectado" {
+    escribir("soy {red.yo()} {red.estado()}")
+    si PAPEL == "eco" {
+        sea larga = []
+        para cada numero i en rango(3000) { larga.agregar(i * 1.5) }
+        escribir("enviado {red.enviar({"que": "eco", "lista": larga, "t": "ñ \"x\""})}")
+        sea r = espera("mensaje")
+        escribir("eco {r["de"]} {r["datos"]["lista"] == larga}")
+        intentar { red.enviar("x" * 70000) } capturar (ErrorJuego e) { escribir("grande: error") }
+        intentar { red.enviar(funcion(): nulo { }) } capturar (ErrorTipo e) { escribir("función: error") }
+    }
+    si PAPEL == "charla" {
+        # espera a otro jugador y habla con él, sin pasar por el juego del que creó la partida
+        sea otro_id = 0
+        mientras red.jugadores().longitud() < 3 y tiempo.ahora() < fin { tiempo.esperar(0.01) }
+        para cada diccionario j en red.jugadores() { si j["id"] != 1 y j["id"] != red.yo() { otro_id = j["id"] } }
+        red.enviar("hola de {NOMBRE}", otro_id)
+        sea r = espera("mensaje")
+        escribir("de {r["de"]}: {r["datos"]}")
+        tiempo.esperar(0.3)
+    }
+    si PAPEL == "echado" { red.enviar({"que": "echame"}) escribir("fuera: {espera("fin")["motivo"]}") }
+    si PAPEL == "acaba" { red.enviar({"que": "acaba"}) escribir("fuera: {espera("fin")["motivo"]}") }
+}
+red.cerrar()

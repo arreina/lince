@@ -45,9 +45,9 @@ LINCE = pathlib.Path(ARGS[0]).resolve() if ARGS else RAIZ / "lince"
 META = re.compile(r"^#\s*@(\w+):\s*(.*)$")
 
 ORDEN = ["Empezar", "Dibujar", "Texto y letras", "Imágenes y sprites", "Hojas de sprites",
-         "Animador", "Entrada", "Móvil", "Sonido", "Movimiento", "Cámara", "Choques",
+         "Animador", "Huesos", "Entrada", "Móvil", "Sonido", "Movimiento", "Cámara", "Choques",
          "Mapas", "Mapas de Tiled", "Física", "Partículas", "Escenas", "Menús y diálogos",
-         "Controles", "Partidas guardadas", "Tareas", "Peleas", "Compartir el juego"]
+         "Controles", "Partidas guardadas", "Tareas", "Peleas", "Juego en red", "Compartir el juego"]
 
 
 def leer_ejemplo(ruta):

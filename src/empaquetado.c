@@ -259,6 +259,7 @@ static void recoger(const char *codigo, const char *actual) {
         if (tok[i].tipo == TOK_IMPORTAR && i + 1 < cnt && tok[i + 1].tipo == TOK_TEXTO && tok[i + 1].valor) {
             if (!strcmp(tok[i + 1].valor, "anuncios")) _usos |= USO_ANUNCIOS | USO_RED;
             if (!strcmp(tok[i + 1].valor, "compras")) _usos |= USO_COMPRAS | USO_RED;
+            if (!strcmp(tok[i + 1].valor, "red")) _usos |= USO_INTERNET | USO_RED;
         }
         if (tok[i].tipo == TOK_TEXTO && tok[i].valor && !_anuncios_app[0] && es_app_admob(tok[i].valor))
             snprintf(_anuncios_app, sizeof _anuncios_app, "%s", tok[i].valor);

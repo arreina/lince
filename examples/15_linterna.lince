@@ -1,0 +1,128 @@
+# 🐆 La linterna — sombras que proyectan las paredes, un personaje hecho de
+# huesos y filtros de imagen. Recoge las cinco gemas sin que te toque el fantasma.
+# Flechas o WASD (o el mando) para andar; el ratón apunta la linterna.
+importar "juego"
+importar "matematica"
+
+juego.abrir("La linterna", 480, 270, {"escala": 2})
+
+fijo CASA = juego.mapa.crear([
+    "####################",
+    "#.....#......#.....#",
+    "#.....#......#.....#",
+    "#.....#..##..#.....#",
+    "#........##........#",
+    "#..................#",
+    "####..####..####..##",
+    "#.......#..........#",
+    "#.......#....#.....#",
+    "#.......#....#.....#",
+    "#............#.....#",
+    "####################"], 40, {"bordes": "todos"})
+
+funcion trozo(numero ancho, numero alto, texto color): cualquiera {
+    devolver juego.sprite(["a" * ancho] * alto, {"a": color})
+}
+
+# Cada hueso empieza donde se une al de su padre; cada pieza cuelga de su hueso
+sea yo = juego.huesos.crear({
+    "huesos": {
+        "cuerpo": {"y": -16},
+        "cabeza": {"padre": "cuerpo", "y": -11},
+        "brazo": {"padre": "cuerpo", "y": -8},
+        "pierna_a": {"padre": "cuerpo", "x": -2},
+        "pierna_b": {"padre": "cuerpo", "x": 2}},
+    "piezas": [
+        {"hueso": "pierna_a", "imagen": trozo(5, 16, "#3a3a6a"), "y": 8},
+        {"hueso": "pierna_b", "imagen": trozo(5, 16, "#4a4a80"), "y": 8},
+        {"hueso": "cuerpo", "imagen": trozo(12, 14, "#d05a3a"), "y": -5},
+        {"hueso": "cabeza", "imagen": trozo(12, 11, "#f0c090"), "y": -5},
+        {"hueso": "brazo", "imagen": trozo(4, 13, "#f0c090"), "y": 6}],
+    "animaciones": {
+        "quieto": {"segundos": 2, "claves": {"cabeza": [[0, 0, 0, 0], [1, 0, 0, 1], [2, 0, 0, 0]]}},
+        "andar": {"segundos": 0.5, "claves": {
+            "cuerpo": [[0, 0, 0, 0], [0.125, 0, 0, -2], [0.25, 0, 0, 0], [0.375, 0, 0, -2], [0.5, 0, 0, 0]],
+            "pierna_a": [[0, -35], [0.25, 35], [0.5, -35]],
+            "pierna_b": [[0, 35], [0.25, -35], [0.5, 35]]}}}})
+
+sea cuerpo = {"x": 60, "y": 80, "ancho": 20, "alto": 16, "vx": 0, "vy": 0}
+sea fantasma = {"x": 700.0, "y": 400.0}
+sea gemas = [[270, 60], [700, 100], [100, 420], [440, 300], [700, 420]]
+sea mirando = 0
+sea espejo = falso
+sea susto = -10
+sea vidas = 3
+
+funcion camara(): nulo { juego.camara(cuerpo["x"] - 230, cuerpo["y"] - 130) }
+
+funcion mover(): nulo {
+    cuerpo["vx"] = juego.direccion("izquierda", "derecha") * 130
+    cuerpo["vy"] = juego.direccion("arriba", "abajo") * 130
+    juego.mapa.mover(CASA, cuerpo)
+    camara()                                     # para saber a qué punto del mundo apunta el ratón
+    sea anda = cuerpo["vx"] != 0 o cuerpo["vy"] != 0
+    juego.huesos.animar(yo, si anda { "andar" } sino { "quieto" })
+    sea r = juego.a_mundo(juego.raton()[0], juego.raton()[1])
+    mirando = matematica.angulo(cuerpo["x"] + 10, cuerpo["y"] - 10, r[0], r[1])
+    espejo = r[0] < cuerpo["x"] + 10
+    # el brazo sigue a la linterna: es un giro que se suma a la animación (en espejo, al revés)
+    yo["giros"]["brazo"] = (si espejo { 180 - mirando } sino { mirando }) - 90
+
+    sea v = juego.seguir({"x": fantasma["x"], "y": fantasma["y"]}, cuerpo, 45 + (5 - gemas.longitud()) * 8)
+    fantasma["x"] = fantasma["x"] + v[0] * juego.dt()
+    fantasma["y"] = fantasma["y"] + v[1] * juego.dt()
+    si juego.distancia(fantasma, cuerpo) < 24 y juego.tiempo() - susto > 2 {
+        susto = juego.tiempo()
+        vidas = vidas - 1
+        juego.efecto("golpe")
+        fantasma["x"] = 780 - fantasma["x"]
+    }
+    sea quedan = []
+    para cada lista g en gemas {
+        si juego.distancia({"x": g[0], "y": g[1]}, cuerpo) < 28 { juego.efecto("moneda") } sino { quedan.agregar(g) }
+    }
+    gemas = quedan
+}
+
+funcion dibujar(): nulo {
+    juego.limpiar([70, 74, 86])
+    camara()
+    juego.mapa.dibujar(CASA, {"#": [150, 110, 90]})
+    para cada lista g en gemas {
+        juego.poligono([[g[0], g[1] - 8], [g[0] + 6, g[1]], [g[0], g[1] + 8], [g[0] - 6, g[1]]], "#70f0ff")
+    }
+    sea x = cuerpo["x"] + 10
+    sea y0 = cuerpo["y"] + 16
+    sea op = {"espejo": espejo, "escala": 1.2}
+    juego.huesos.dibujar(yo, x, y0, op)
+
+    # la linterna sale de la mano, y ni ella ni las gemas atraviesan las paredes
+    sea mano = juego.huesos.punto(yo, "brazo", x, y0, {"espejo": espejo, "escala": 1.2, "dentro": [0, 12]})
+    juego.luz(mano[0], mano[1], 330, {"forma": "cono", "angulo": mirando, "apertura": 60, "color": [255, 240, 200], "muros": CASA})
+    juego.luz(x, y0 - 16, 70, {"intensidad": 0.5, "muros": CASA})
+    para cada lista g en gemas { juego.luz(g[0], g[1], 60, {"color": [60, 200, 255], "muros": CASA}) }
+    juego.dibujar_luces([12, 12, 26])
+
+    # el fantasma se ve a oscuras, y deforma el aire a su alrededor
+    juego.circulo(fantasma["x"], fantasma["y"], 12, [190, 230, 255, 70])
+    juego.filtro("remolino", {"x": fantasma["x"], "y": fantasma["y"], "radio": 60, "fuerza": 120 * matematica.seno(juego.tiempo() * 3)})
+    sea pasado = juego.tiempo() - susto
+    si pasado < 0.6 { juego.filtro("onda_expansiva", {"x": x, "y": y0 - 16, "radio": pasado * 500, "ancho": 90, "fuerza": 24}) }
+    juego.filtro("viñeta", {"fuerza": 0.7})
+
+    juego.camara()
+    juego.texto("GEMAS {5 - gemas.longitud()}/5   VIDAS {vidas}", 10, 10, {"escala": 2})
+    sea fin = si gemas.longitud() == 0 { "¡LO LOGRASTE!" } sino si vidas <= 0 { "TE ATRAPÓ" } sino { "" }
+    si fin != "" { juego.texto(fin, 240, 120, {"escala": 5, "alinear": "centro", "color": "#ffe070"}) }
+}
+
+juego.definir_accion("izquierda", ["izquierda", "a", "mando:izquierda"])
+juego.definir_accion("derecha", ["derecha", "d", "mando:derecha"])
+juego.definir_accion("arriba", ["arriba", "w", "mando:arriba"])
+juego.definir_accion("abajo", ["abajo", "s", "mando:abajo"])
+mientras juego.abierto() {
+    si juego.tecla_pulsada("escape") { juego.salir() }
+    si vidas > 0 y gemas.longitud() > 0 { mover() }
+    dibujar()
+    juego.presentar()
+}

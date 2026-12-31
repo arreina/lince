@@ -1,0 +1,113 @@
+# Sombras, filtros y huesos (ver smoke.sh)
+importar "juego"
+funcion falla(funcion f): nulo {
+    intentar { f() escribir("sin error") } capturar (error e) { escribir("error: {e.mensaje}") }
+}
+juego.abrir("nuevo", 200, 120)
+fijo M = juego.mapa.crear(["....", ".#..", "...."], 40)
+
+# Una luz en (20, 60) con un muro en la casilla (1, 1): detrás de él, oscuro
+funcion escena(cualquiera muros): nulo {
+    juego.limpiar([200, 200, 200])
+    sea op = {}
+    si muros != nulo { op = {"muros": muros, "borde": 0} }
+    juego.luz(20, 60, 180, op)
+    juego.dibujar_luces([0, 0, 0])
+}
+escena(nulo)
+juego.captura("luz_sin.bmp")
+juego.presentar()
+escena(M)
+juego.captura("luz_mapa.bmp")
+juego.presentar()
+escena([[40, 40, 40, 40]])
+juego.captura("luz_caja.bmp")
+juego.presentar()
+escena([[[40, 80], [80, 80], [80, 40], [40, 40]]])        # al revés que las agujas del reloj
+juego.captura("luz_puntos.bmp")
+juego.presentar()
+escena([{"x": 40, "y": 40, "ancho": 40, "alto": 40}, [[100, 0], [100, 30]]])
+juego.captura("luz_cuerpo.bmp")
+juego.presentar()
+falla(funcion(): nulo { juego.luz(0, 0, 9, {"muros": 3}) })
+falla(funcion(): nulo { juego.luz(0, 0, 9, {"muros": [[1, 2, 3]]}) })
+falla(funcion(): nulo { juego.luz(0, 0, 9, {"borde": -1}) })
+
+# Filtros: medio cuadro rojo y medio azul
+funcion mitades(): nulo {
+    juego.limpiar([200, 0, 0])
+    juego.rectangulo(100, 0, 100, 120, [0, 0, 200])
+}
+mitades()
+juego.filtro("pixelar", {"tamaño": 30, "zona": [0, 60, 200, 60]})
+juego.captura("f_pixelar.bmp")
+juego.presentar()
+mitades()
+juego.deformar(funcion(numero x, numero y, numero t): lista { devolver [-50, 0] })
+juego.captura("f_mia.bmp")
+juego.presentar()
+mitades()
+juego.deformar(funcion(numero x, numero y, numero t): lista { devolver [0, 0, [0, 255, 255]] }, {"zona": [0, 0, 50, 120]})
+juego.captura("f_tinte.bmp")
+juego.presentar()
+mitades()
+juego.filtro("desenfocar", {"fuerza": 8})
+juego.captura("f_desenfocar.bmp")
+juego.presentar()
+mitades()
+juego.filtro("separar_colores", {"fuerza": 10})
+juego.captura("f_separar.bmp")
+juego.presentar()
+mitades()
+juego.filtro("viñeta", {"fuerza": 1})
+juego.texto("X", 2, 2, {"color": [255, 255, 255]})          # lo de después no cambia
+juego.captura("f_viñeta.bmp".reemplazar("ñ", "n"))
+juego.presentar()
+para cada texto f en ["ondas", "brillo", "tele"] { mitades() juego.filtro(f) juego.presentar() }
+para cada texto f en ["onda_expansiva", "lente", "remolino"] { mitades() juego.filtro(f, {"x": 100, "y": 60, "capa": 3}) juego.presentar() }
+juego.filtro("lente", {"x": -500, "y": 60})
+juego.filtro("ondas", {"zona": [500, 500, 10, 10]})
+escribir("filtros: bien")
+falla(funcion(): nulo { juego.filtro("agua") })
+falla(funcion(): nulo { juego.filtro("lente") })
+falla(funcion(): nulo { juego.filtro("ondas", {"fuerza": 900}) })
+falla(funcion(): nulo { juego.filtro("ondas", {"zona": 3}) })
+falla(funcion(): nulo { juego.deformar(funcion(numero x, numero y, numero t): texto { devolver "no" }) })
+falla(funcion(): nulo { juego.deformar(funcion(numero x, numero y, numero t): lista { lanzar ErrorTipo("mío") }) })
+
+# Huesos: un brazo de dos tramos que se dobla
+fijo P = juego.sprite(["a" * 4] * 20, {"a": [0, 255, 0]})
+fijo DATOS = {
+    "huesos": {"mano": {"padre": "brazo", "y": 20}, "brazo": {"x": 0, "y": -40}},
+    "piezas": [{"hueso": "brazo", "imagen": P, "y": 10}, {"hueso": "mano", "imagen": P, "y": 10}],
+    "animaciones": {
+        "doblar": {"segundos": 1, "repetir": falso, "curva": "lineal", "claves": {"brazo": [[0, 0], [1, -90]], "mano": [[0, 0], [1, 90]]}},
+        "saltar": {"segundos": 1, "curva": "lineal", "claves": {"brazo": [[0, 0, 0, 0], [0.5, 0, 0, -10], [1, 0]]}}}}
+sea e = juego.huesos.crear(DATOS)
+funcion r(lista l): lista { devolver mapear(l, funcion(numero x): numero { devolver matematica.redondear(x) }) }
+importar "matematica"
+escribir("mano quieta: {r(juego.huesos.punto(e, "mano", 100, 100))}")
+juego.huesos.animar(e, "doblar", 0)
+para (i = 0; i < 30; i++) { juego.presentar() }
+escribir("a medias: {r(juego.huesos.punto(e, "brazo", 100, 100))} {juego.huesos.acabada(e)}")
+para (i = 0; i < 40; i++) { juego.presentar() }
+escribir("doblado: {r(juego.huesos.punto(e, "mano", 100, 100))} {juego.huesos.acabada(e)}")
+escribir("en espejo: {r(juego.huesos.punto(e, "mano", 100, 100, {"espejo": verdadero}))}")
+escribir("doble y dentro: {r(juego.huesos.punto(e, "mano", 100, 100, {"escala": 2, "dentro": [0, 20]}))}")
+juego.limpiar()
+juego.huesos.dibujar(e, 100, 100)
+juego.captura("huesos.bmp")
+juego.huesos.animar(e, "saltar", 0.5)
+para (i = 0; i < 15; i++) { juego.presentar() }
+escribir("mezcla: {r(juego.huesos.punto(e, "brazo", 100, 100))}")
+e["giros"]["mano"] = 45
+escribir("giro propio: {r(juego.huesos.punto(e, "mano", 100, 100))[2]}")
+juego.huesos.animar(e, nulo, 0)
+escribir("reposo: {r(juego.huesos.punto(e, "brazo", 100, 100))}")
+falla(funcion(): nulo { juego.huesos.animar(e, "volar") })
+falla(funcion(): nulo { juego.huesos.punto(e, "pie", 0, 0) })
+falla(funcion(): nulo { juego.huesos.crear({"huesos": {"a": {"padre": "b"}, "b": {"padre": "a"}}}) })
+falla(funcion(): nulo { juego.huesos.crear({"huesos": {"a": {"padre": "z"}}}) })
+falla(funcion(): nulo { juego.huesos.crear({"huesos": {"a": {"largo": 3}}}) })
+falla(funcion(): nulo { juego.huesos.crear("no_esta.json") })
+juego.cerrar()

@@ -1050,6 +1050,7 @@ importar "pruebas"
 importar "juego"
 importar "anuncios"     # anuncios recompensados (Android)
 importar "compras"      # compras en Google Play (Android)
+importar "red"          # partidas en red
 ```
 
 ### `matematica`
@@ -1223,6 +1224,51 @@ compras.comprados()                 # nulo mientras no llega; luego {"ok", "prod
   tiene el jugador, `productos=` los que existen (si no, todos) y `precio=`; o `sin_conexion` o
   `no_disponible`. `juego.jugar()` tiene la opción `"compras"`.
 
+### `red`
+
+Partidas en red para 2 a 16 jugadores: uno la crea y los demás se unen. Nada espera: en cada
+fotograma se recoge lo que haya llegado.
+
+```lince
+importar "red"
+red.crear(45454, {"nombre": "Ana", "juego": "carreras 1"})                  # uno
+red.unirse("192.168.1.20", 45454, {"nombre": "Luis", "juego": "carreras 1"})  # los demás
+
+# en cada fotograma:
+sea s = red.recibir()
+mientras s != nulo {
+    si s["tipo"] == "mensaje" { mover_a(s["de"], s["datos"]) }
+    s = red.recibir()
+}
+red.enviar({"x": x, "y": y})
+```
+
+| Función | Qué hace |
+|---|---|
+| `crear(puerto[, opciones])` | crea la partida; quien la crea es el jugador 1. Opciones: `maximo` (4; de 2 a 16), `nombre` (del jugador), `sala` (el nombre de la partida), `juego` (solo entran los que pongan el mismo: conviene que lleve la versión) y `visible` (verdadero: sale en `buscar`) |
+| `unirse(direccion, puerto[, opciones])` | empieza a conectarse; `estado()` y `recibir()` dicen cómo va. Opciones: `nombre` y `juego` |
+| `buscar(puerto[, opciones])` | las partidas de la red de casa: `[{"direccion", "sala", "jugadores", "maximo"}]`. Se llama en cada fotograma: pregunta de vez en cuando y va dando las que contestan. Opción: `juego` |
+| `estado()` · `motivo()` | `"desconectado"`, `"conectando"`, `"conectado"` o `"anfitrion"` (quien la creó) · por qué se cortó |
+| `yo()` · `jugadores()` | mi número (`nulo` si no estoy en una partida) · `[{"id", "nombre"}]` |
+| `enviar(datos[, a])` | manda algo a todos los demás, o solo al jugador `a`. Puede ser lo mismo que admite el JSON: números, textos, lógicos, `nulo`, listas y diccionarios (con las claves de texto) |
+| `recibir()` | lo siguiente que ha llegado, o `nulo`: un diccionario con `"tipo"` `"mensaje"` (`de`, `datos`), `"entra"` o `"sale"` (`de`, `nombre`), `"conectado"` o `"fin"` (`motivo`) |
+| `expulsar(id)` · `cerrar()` | echa a un jugador (solo quien creó la partida) · se va; si la creó él, se acaba para todos |
+| `direccion()` | la dirección de este aparato en su red, para decírsela a los demás |
+
+**Cómo repartir el juego.** Lo más sencillo, y lo que evita trampas: los demás solo mandan qué
+teclas pulsan, y quien creó la partida mueve a todos y les dice cómo está todo unas 20 veces por
+segundo. Así va `examples/16_en_red.lince`. Lo que llega de otro jugador lo ha podido escribir
+cualquiera: comprueba que es lo que esperas antes de usarlo.
+
+**Lo que no hace.** No hay un servidor de Lince que junte a la gente: en la misma wifi funciona sin
+más, pero por internet quien crea la partida tiene que abrir su puerto en el router (o usar una red
+privada como Tailscale). **Nada va cifrado**: no mandes contraseñas. Es TCP e IPv4: llega todo y en
+orden, y si la conexión se atasca llega tarde; para un juego de reflejos por internet se nota. Un
+mensaje ocupa 64 KB como mucho, y a quien no dice nada en 20 segundos se le da por perdido. Con un
+nombre en vez de una dirección, `unirse` puede parar el juego un momento mientras lo busca.
+
+Un `.apk` o `.aab` lleva el permiso `INTERNET` solo si el juego importa `red` (o anuncios o compras).
+
 ### `json`
 
 ```lince
@@ -1372,8 +1418,49 @@ juego.texto("Vidas: {vidas}", 10, 10)                                           
 
 | Función | Qué hace |
 |---|---|
-| `luz(x, y, radio[, opciones])` | una luz en ese punto del mundo, para este fotograma. Opciones: `color` ([255, 255, 255]), `intensidad` (0 a 1), `forma` (`"circulo"` o `"cono"`), `angulo` (hacia dónde apunta el cono, en grados) y `apertura` (lo ancho del cono, 60) |
+| `luz(x, y, radio[, opciones])` | una luz en ese punto del mundo, para este fotograma. Opciones: `color` ([255, 255, 255]), `intensidad` (0 a 1), `forma` (`"circulo"` o `"cono"`), `angulo` (hacia dónde apunta el cono, en grados) y `apertura` (lo ancho del cono, 60), `muros` (lo que no atraviesa, ver abajo) y `borde` (los píxeles de la pared que se iluminan, 8) |
 | `dibujar_luces(ambiente[, opciones])` | oscurece todo lo dibujado hasta el color `ambiente` (`[0, 0, 0]` es negro del todo) salvo donde hay luces, y las olvida. Opción: `capa` |
+
+**Sombras.** Con `"muros"`, la luz se para en las paredes. Vale un mapa (`mapa.crear` o `mapa.tiled`;
+no los isométricos) o una lista de muros, que pueden ser `[x, y, ancho, alto]`, una lista de puntos
+`[[x, y], ...]` (con dos puntos, una pared fina), un diccionario con `x`, `y`, `ancho` y `alto` (un
+cuerpo de la física, una puerta) o también un mapa. Cada luz lleva los suyos, así que una puerta que
+se abre es un muro que deja de estar en la lista.
+
+```lince
+juego.luz(yo["x"], yo["y"], 250, {"muros": MAPA})
+juego.luz(farol["x"], farol["y"], 200, {"muros": [MAPA, puerta, [[300, 80], [340, 120], [300, 120]]]})
+```
+
+**Filtros.** Cambian lo que ya está dibujado en la pantalla: se llaman después del mundo y antes del
+marcador, y se pueden poner varios. `x` e `y` son un punto del mundo (respetan la cámara); todos
+admiten `zona` (`[x, y, ancho, alto]` en la pantalla: lo de fuera no cambia) y `capa`.
+
+```lince
+juego.filtro("onda_expansiva", {"x": bomba["x"], "y": bomba["y"], "radio": pasado * 400})
+si bajo_el_agua { juego.filtro("ondas") }
+```
+
+| Filtro | Qué hace, y sus opciones |
+|---|---|
+| `"ondas"` | la imagen ondula: el agua, el calor. `fuerza` (4 píxeles), `longitud` (de una ola, 40), `velocidad` (1) y `direccion` (`"horizontal"` o `"vertical"`) |
+| `"onda_expansiva"` | un anillo que empuja la imagen; se hace crecer su `radio`. `x`, `y`, `radio`, `ancho` y `fuerza` |
+| `"lente"` | aumenta (o encoge, con `fuerza` negativa) alrededor de `x`, `y`. `radio` y `fuerza` |
+| `"remolino"` | retuerce alrededor de `x`, `y`. `radio` y `fuerza` (los grados en el centro) |
+| `"pixelar"` · `"desenfocar"` | cuadros de `tamaño` píxeles · borroso, con su `fuerza` |
+| `"brillo"` | lo claro deslumbra. `fuerza` |
+| `"separar_colores"` | el rojo y el azul se van cada uno a un lado: un golpe, un fallo. `fuerza` (píxeles) |
+| `"tele"` | las líneas de una tele antigua. `fuerza` y `separacion` |
+| `"viñeta"` | oscurece las esquinas. `fuerza` y `color` |
+
+`deformar(funcion[, opciones])` es para hacer uno propio: la función recibe `(x, y, t)` en cada punto
+de una rejilla de la pantalla y devuelve `[dx, dy]`, cuánto se mueve ahí la imagen, o
+`[dx, dy, color]` para además teñirla. Opciones: `columnas` (24), `filas` (16), `zona` y `capa`.
+
+Los filtros mueven y mezclan trozos de la imagen; no son *shaders*, que calculan cada píxel por
+separado (no hay, por ejemplo, un filtro de blanco y negro). Mientras se usan, el juego se compone a su
+resolución y luego se amplía, así que el texto suave se ve algo menos nítido en una ventana grande.
+Los filtros y las sombras necesitan SDL 2.0.18 (2021) o más nuevo; con una anterior no hacen nada.
 
 **Texto en una caja.** `texto_caja(t, x, y, ancho, alto[, opciones])` escribe el texto partido en
 líneas dentro de la caja; si no cabe entero, la última línea acaba en `...` y devuelve lo que falta
@@ -1644,6 +1731,38 @@ si juego.colision(juego.caja(pj, x, y, OPCIONES), juego.caja(PINCHO, px, py)) { 
 Para moverse por un mapa de casillas suele ir mejor un rectángulo fijo (el ancho del cuerpo y la
 altura de pie): si la caja cambiara con cada cuadro, al andar el personaje se engancharía en las
 paredes. `caja()` es para los golpes, los pinchos, las monedas y los enemigos.
+
+**Huesos.** Un personaje puede ser unas pocas piezas que cuelgan de huesos, en vez de una hoja con
+cada cuadro dibujado: la animación dice cuánto gira cada hueso y en qué segundo, y sale suave a
+cualquier velocidad, se mezcla con la siguiente y sirve para otro personaje cambiando las piezas.
+
+```lince
+sea yo = juego.huesos.crear({
+    "huesos": {
+        "cuerpo": {"y": -40},                          # x, y (0, 0) y "angulo" (0), desde su padre
+        "brazo":  {"padre": "cuerpo", "y": -22}},      # sin padre, desde los pies
+    "piezas": [                                        # en el orden en que se dibujan
+        {"hueso": "cuerpo", "imagen": "cuerpo.png", "y": -12},    # x, y: el centro, desde su hueso
+        {"hueso": "brazo", "imagen": "brazo.png", "y": 8}],
+    "animaciones": {
+        "saludar": {"segundos": 1, "claves": {
+            "brazo": [[0, -150], [0.5, -110], [1, -150]]}}}})     # [segundo, ángulo[, x, y]]
+# en cada fotograma:
+juego.huesos.animar(yo, "saludar")
+juego.huesos.dibujar(yo, x, y, {"espejo": mira_izquierda})
+```
+
+| Función | Qué hace |
+|---|---|
+| `huesos.crear(datos)` | el esqueleto; `datos` es un diccionario como el de arriba o la ruta de un `.json` con lo mismo. Una pieza admite `x`, `y`, `angulo`, `escala` y, si su imagen es una hoja, `cuadro` y `fila`. Una animación, `repetir` (verdadero) y `curva` (`"suave"`, las de `suavizar`) |
+| `huesos.animar(esqueleto, nombre[, mezcla])` | pone esa animación; si ya estaba, sigue por donde iba. `mezcla` son los segundos que tarda en pasar de una a otra (0.12). Con `nulo`, la postura de reposo |
+| `huesos.dibujar(esqueleto, x, y[, opciones])` | lo dibuja con los pies en `x`, `y`. Opciones: `escala`, `espejo`, `angulo`, `alfa`, `color`, `blanco`, `mezcla` y `capa` |
+| `huesos.punto(esqueleto, hueso, x, y[, opciones])` | `[x, y, ángulo]` de donde empieza ese hueso si se dibuja así: para poner una espada en la mano o saber de dónde sale la bala. Con `"dentro": [x, y]`, un punto medido desde el hueso |
+| `huesos.acabada(esqueleto)` | ¿ha terminado una animación que no se repite? |
+
+`esqueleto["giros"]["brazo"] = 30` suma ese giro al hueso, por encima de la animación: un brazo que
+apunta al ratón, una cabeza que mira. Cada personaje que se mueve por su cuenta es un esqueleto
+suyo (las imágenes no se repiten). Las piezas son rígidas: no se doblan ni se estiran.
 
 **Peleas.** En un juego de lucha o un beat'em up no basta con saber dónde está el cuerpo: hay que
 saber con qué golpea cada cuadro (el puño estirado, la espada, el pie) y en cuáles no golpea
@@ -2419,7 +2538,7 @@ qué línea:
 | `programas` | `sistema.ejecutar`, `sistema.proceso` y `juego.jugar` |
 | `archivos` | el módulo `archivos`, `bytes.leer` y `bytes.escribir`, y `captura`, `guardar_imagen`, `guardar_sonido` e `igual_que_antes` de `juego` |
 | `entorno` | `sistema.entorno` y `sistema.establecer_entorno` |
-| `anuncios` · `compras` | esos módulos |
+| `anuncios` · `compras` · `red` | esos módulos |
 
 Si el paquete usa un módulo de una forma que no se puede seguir (lo guarda en una variable, lo pasa a
 una función), cuenta como si pidiera todo lo de ese módulo. Lo aceptado se apunta en `lince.paquetes`,

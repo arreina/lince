@@ -41,6 +41,10 @@ typedef struct {
 void modulo_registrar(Entorno *entorno, const char *nombre,
                       FuncionNativa *fns, int num_fns);
 
+/* Lo mismo, con constantes además de funciones: lo usan los módulos de Lince. */
+void registrar_modulo_diccionario(Entorno *entorno, const char *nombre, FuncionNativa *fns, int num_fns,
+                                  const char **constantes, double *valores, int num_c);
+
 /* Gancho de anfitrión. Devuelve 1 si ha reconocido y registrado el módulo,
    0 si no lo conoce (entonces el intérprete da el error de siempre). */
 typedef int (*ModuloExterno)(const char *nombre, Entorno *entorno);

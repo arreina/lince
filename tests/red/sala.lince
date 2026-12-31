@@ -1,0 +1,20 @@
+# El que crea la partida en tests/red/probar.sh: devuelve lo que le mandan
+importar "red"
+importar "tiempo"
+fijo PUERTO = a_numero(argumentos()[0])
+red.crear(PUERTO, {"maximo": 3, "nombre": "Ana", "sala": "La de Ana", "juego": "prueba 1"})
+escribir("estado {red.estado()} yo {red.yo()}")
+sea fin = tiempo.ahora() + 40
+sea sigue = verdadero
+mientras sigue y tiempo.ahora() < fin {
+    sea s = red.recibir()
+    si s == nulo { tiempo.esperar(0.01) }
+    sino si s["tipo"] == "mensaje" {
+        sea d = s["datos"]
+        si d["que"] == "eco" { red.enviar({"que": "eco", "de": s["de"], "lista": d["lista"]}, s["de"]) }
+        si d["que"] == "echame" { red.expulsar(s["de"]) }
+        si d["que"] == "acaba" { sigue = falso }
+    } sino { escribir("{s["tipo"]} {s["de"]} {s["nombre"]}") }
+}
+red.cerrar()
+escribir("cerrada {red.estado()}")

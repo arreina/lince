@@ -5,9 +5,19 @@ apartado que le toca de este archivo.
 
 ## Sin publicar
 
-Para programar en Lince con una IA, y para instalar paquetes sabiendo qué hacen. Solo añade, salvo que
+Juego en red, sombras, filtros de imagen y personajes hechos de huesos. Y para programar en Lince con
+una IA, y para instalar paquetes sabiendo qué hacen. Solo añade, salvo que
 `lince comprobar` ya no da por bueno un programa que no puede arrancar.
 
+- **Módulo `red`**: partidas de 2 a 16 jugadores. Uno la crea, los demás se unen con su dirección o
+  buscándola en la misma wifi. Sin servidor ni cifrado: por internet hay que abrir el puerto. Un paquete
+  que lo use pide el permiso `red`, y el `.apk` lleva `INTERNET` solo si el juego lo importa.
+- **Sombras**: `juego.luz` admite `"muros"` (un mapa, cajas, polígonos o cuerpos) y la luz no los atraviesa.
+- **Filtros**: `juego.filtro` (ondas, onda expansiva, lente, remolino, pixelar, desenfocar, brillo, separar
+  colores, tele y viñeta) y `juego.deformar` para hacer uno propio. No son *shaders*.
+- **Huesos**: `juego.huesos` anima un personaje hecho de piezas, con mezcla entre animaciones, giros por
+  código y el punto de cada hueso (la espada en la mano).
+- Ejemplos nuevos: `15_linterna.lince` y `16_en_red.lince`.
 - **`lince comprobar` mira también lo que se importa**: un archivo, un módulo o un paquete que no está,
   o un error de sintaxis en un archivo importado, son errores y sale con 1. Antes decía «Sintaxis
   correcta». El editor avisa de los `importar` de archivos y módulos que no existen.

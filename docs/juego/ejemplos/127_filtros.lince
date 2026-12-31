@@ -1,0 +1,28 @@
+# @seccion: Dibujar
+# @titulo: Filtros de imagen
+# @nota: `juego.filtro(nombre[, opciones])` cambia lo que ya está dibujado: `"ondas"` (bajo el agua, calor), `"onda_expansiva"` (una explosión), `"lente"`, `"remolino"`, `"pixelar"`, `"desenfocar"`, `"brillo"`, `"separar_colores"`, `"tele"` y `"viñeta"`. Se llama antes del marcador, que así no cambia, y con `"zona"` solo toca un trozo de la pantalla.
+# @fotogramas: 30
+importar "juego"
+
+juego.abrir("Filtros", 480, 270)
+funcion dibujo(numero x, numero y, texto nombre): nulo {
+    para (i = 0; i < 8; i++) { juego.rectangulo(x + i * 20, y, 10, 134, [50 + i * 20, 90, 200 - i * 15]) }
+    juego.circulo(x + 80, y + 70, 34, "#ffd050")
+    juego.texto(nombre, x + 80, y + 66, {"alinear": "centro", "color": "#000000"})
+}
+mientras juego.abierto() {
+    juego.limpiar([20, 24, 40])
+    dibujo(0, 0, "ONDAS")
+    dibujo(160, 0, "LENTE")
+    dibujo(320, 0, "REMOLINO")
+    dibujo(0, 136, "PIXELAR")
+    dibujo(160, 136, "DESENFOCAR")
+    dibujo(320, 136, "TELE")
+    juego.filtro("ondas", {"fuerza": 5, "longitud": 40, "zona": [0, 0, 158, 134]})
+    juego.filtro("lente", {"x": 240, "y": 70, "radio": 60, "fuerza": 0.6})
+    juego.filtro("remolino", {"x": 400, "y": 70, "radio": 60, "fuerza": 120})
+    juego.filtro("pixelar", {"tamaño": 6, "zona": [0, 136, 158, 134]})
+    juego.filtro("desenfocar", {"fuerza": 5, "zona": [160, 136, 158, 134]})
+    juego.filtro("tele", {"zona": [320, 136, 160, 134]})
+    juego.presentar()
+}

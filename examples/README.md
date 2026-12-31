@@ -35,6 +35,10 @@ Y se reparten como un único ejecutable:
 
 | `14_deslizar.lince` | deslizar el dedo (o arrastrar con el ratón) | **gestos de deslizamiento** (`juego.deslizamiento`): un cuadrado que salta de casilla en una rejilla de 4 × 4, y la flecha del gesto en curso (`juego.deslizando`) |
 
+| `15_linterna.lince` | flechas o WASD, el ratón apunta | **sombras que proyectan las paredes** (`"muros"` en `juego.luz`), un personaje **hecho de huesos** (`juego.huesos`) con el brazo siguiendo a la linterna, y **filtros** de imagen (`juego.filtro`) |
+
+| `16_en_red.lince` | C para crear la partida, U para unirse; flechas o WASD | **juego en red** (`red`): hasta cuatro jugadores en la misma wifi, con quien crea la partida moviendo a todos |
+
 Todos terminan con **Esc** (en la aventura, Esc abre la pausa, que tiene «Salir»).
 
 ## Probar el equipo

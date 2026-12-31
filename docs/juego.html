@@ -151,11 +151,12 @@
 <div class="envoltorio">
 <nav id="lateral">
 <div class="grupo"><a href="#empezar" class="sec">Empezar</a><a href="#empezar-0" class="sub">La ventana y el bucle</a><a href="#empezar-1" class="sub">Píxeles grandes</a></div>
-<div class="grupo"><a href="#dibujar" class="sec">Dibujar</a><a href="#dibujar-0" class="sub">Formas y colores</a><a href="#dibujar-1" class="sub">Capas</a><a href="#dibujar-2" class="sub">Oscurecer la pantalla</a><a href="#dibujar-3" class="sub">Luces y oscuridad</a></div>
+<div class="grupo"><a href="#dibujar" class="sec">Dibujar</a><a href="#dibujar-0" class="sub">Formas y colores</a><a href="#dibujar-1" class="sub">Capas</a><a href="#dibujar-2" class="sub">Oscurecer la pantalla</a><a href="#dibujar-3" class="sub">Luces y oscuridad</a><a href="#dibujar-4" class="sub">Sombras</a><a href="#dibujar-5" class="sub">Filtros de imagen</a><a href="#dibujar-6" class="sub">Un filtro propio</a></div>
 <div class="grupo"><a href="#texto-y-letras" class="sec">Texto y letras</a><a href="#texto-y-letras-0" class="sub">Texto con la letra incluida</a><a href="#texto-y-letras-1" class="sub">Fuentes .ttf</a><a href="#texto-y-letras-2" class="sub">Texto en una caja</a></div>
 <div class="grupo"><a href="#imagenes-y-sprites" class="sec">Imágenes y sprites</a><a href="#imagenes-y-sprites-0" class="sub">Dibujos hechos con texto</a><a href="#imagenes-y-sprites-1" class="sub">Girar, voltear, teñir</a></div>
 <div class="grupo"><a href="#hojas-de-sprites" class="sec">Hojas de sprites</a><a href="#hojas-de-sprites-0" class="sub">Una hoja con todos los fotogramas</a><a href="#hojas-de-sprites-1" class="sub">Hojas desordenadas</a><a href="#hojas-de-sprites-2" class="sub">Animaciones a partir de un dibujo</a></div>
 <div class="grupo"><a href="#animador" class="sec">Animador</a><a href="#animador-0" class="sub">El animador</a></div>
+<div class="grupo"><a href="#huesos" class="sec">Huesos</a><a href="#huesos-0" class="sub">Un personaje hecho de huesos</a></div>
 <div class="grupo"><a href="#entrada" class="sec">Entrada</a><a href="#entrada-0" class="sub">Teclas y ratón</a><a href="#entrada-1" class="sub">Acciones: teclado y mando a la vez</a><a href="#entrada-2" class="sub">Escribir un nombre</a></div>
 <div class="grupo"><a href="#movil" class="sec">Móvil</a><a href="#movil-0" class="sub">El mando de la pantalla táctil</a><a href="#movil-1" class="sub">Dedos, vibrar e inclinar</a><a href="#movil-2" class="sub">Deslizar el dedo</a><a href="#movil-3" class="sub">¿Hay conexión?</a><a href="#movil-4" class="sub">Anuncios recompensados</a><a href="#movil-5" class="sub">Compras en Google Play</a></div>
 <div class="grupo"><a href="#sonido" class="sec">Sonido</a><a href="#sonido-0" class="sub">Efectos sin archivos</a><a href="#sonido-1" class="sub">Sonidos y música de archivos</a><a href="#sonido-2" class="sub">Grupos de volumen, sonido con sitio y fundidos</a></div>
@@ -172,6 +173,7 @@
 <div class="grupo"><a href="#partidas-guardadas" class="sec">Partidas guardadas</a><a href="#partidas-guardadas-0" class="sub">Guardar y cargar</a></div>
 <div class="grupo"><a href="#tareas" class="sec">Tareas</a><a href="#tareas-0" class="sub">Esperar sin parar el juego</a></div>
 <div class="grupo"><a href="#peleas" class="sec">Peleas</a><a href="#peleas-0" class="sub">Golpes que se notan</a></div>
+<div class="grupo"><a href="#juego-en-red" class="sec">Juego en red</a><a href="#juego-en-red-0" class="sub">Una partida en red</a></div>
 <div class="grupo"><a href="#compartir-el-juego" class="sec">Compartir el juego</a><a href="#compartir-el-juego-0" class="sub">Un ejecutable, un .zip, un .apk</a></div>
 <div class="grupo"><a href="#enemigos" class="sec">Enemigos</a><a href="#enemigos-0" class="sub">Un guardia con cabeza</a><a href="#enemigos-1" class="sub">En bandada</a></div>
 </nav>
@@ -182,7 +184,7 @@
     <p>Todo lo que hace falta para un juego 2D: la ventana, el dibujo, los sprites y sus
     animaciones, el teclado, el ratón, los mandos y la pantalla táctil, el sonido, los mapas,
     la física, los menús... Se usa con <code>importar "juego"</code>.</p>
-    <p>Los <strong>51 ejemplos</strong> de esta página <strong>se ejecutan al
+    <p>Los <strong>56 ejemplos</strong> de esta página <strong>se ejecutan al
     generarla</strong>, sin pantalla, y la imagen de cada uno es una captura real de lo que
     dibuja. Si algo deja de funcionar, la página deja de cuadrar y la integración continua lo
     detecta. Para la lista completa de funciones y opciones, mira la
@@ -276,7 +278,66 @@ juego.abrir(<span class="s">&quot;Luces&quot;</span>, <span class="n">480</span>
     juego.camara()
     juego.<span class="t">texto</span>(<span class="s">&quot;NOCHE EN EL CASTILLO&quot;</span>, <span class="n">10</span>, <span class="n">10</span>, {<span class="s">&quot;escala&quot;</span>: <span class="n">2</span>, <span class="s">&quot;color&quot;</span>: [<span class="n">255</span>, <span class="n">255</span>, <span class="n">255</span>]})   <span class="c"># el marcador, sin oscurecer</span>
     juego.presentar()
-}</code></pre></div><figure><img src="img/juego/125_luces.png" alt="Captura de «Luces y oscuridad»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/125_luces.lince</span></article></section>
+}</code></pre></div><figure><img src="img/juego/125_luces.png" alt="Captura de «Luces y oscuridad»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/125_luces.lince</span></article><article class="ej" id="dibujar-4"><h3>Sombras</h3><p class="nota">Con <code>&quot;muros&quot;</code>, la luz no atraviesa las paredes. Es un mapa de <code>juego.mapa.crear</code> (o de Tiled), o una lista de muros: <code>[x, y, ancho, alto]</code>, una lista de puntos o cualquier cosa con <code>x</code>, <code>y</code>, <code>ancho</code> y <code>alto</code>, como un cuerpo de la física.</p><p class="nota">Cada luz lleva los suyos: la que no tiene <code>&quot;muros&quot;</code> lo atraviesa todo. <code>&quot;borde&quot;</code> son los píxeles de la pared que se iluminan (8), para que se vea por dónde va.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
+<span class="k">importar</span> <span class="s">&quot;matematica&quot;</span>
+
+juego.abrir(<span class="s">&quot;Sombras&quot;</span>, <span class="n">480</span>, <span class="n">270</span>)
+<span class="k">fijo</span> MAPA = juego.mapa.crear([
+    <span class="s">&quot;############&quot;</span>,
+    <span class="s">&quot;#..........#&quot;</span>,
+    <span class="s">&quot;#..#....#..#&quot;</span>,
+    <span class="s">&quot;#..#....#..#&quot;</span>,
+    <span class="s">&quot;#.....#....#&quot;</span>,
+    <span class="s">&quot;#..........#&quot;</span>,
+    <span class="s">&quot;############&quot;</span>], <span class="n">40</span>)
+<span class="k">mientras</span> juego.abierto() {
+    <span class="k">sea</span> t = juego.tiempo()
+    juego.limpiar([<span class="n">120</span>, <span class="n">130</span>, <span class="n">150</span>])
+    juego.mapa.dibujar(MAPA, {<span class="s">&quot;#&quot;</span>: [<span class="n">150</span>, <span class="n">110</span>, <span class="n">80</span>]})
+    juego.luz(<span class="n">220</span> + matematica.seno(t) * <span class="n">60</span>, <span class="n">100</span>, <span class="n">300</span>, {<span class="s">&quot;color&quot;</span>: [<span class="n">255</span>, <span class="n">210</span>, <span class="n">140</span>], <span class="s">&quot;muros&quot;</span>: MAPA})
+    juego.luz(<span class="n">90</span>, <span class="n">215</span>, <span class="n">220</span>, {<span class="s">&quot;color&quot;</span>: [<span class="n">90</span>, <span class="n">140</span>, <span class="n">255</span>], <span class="s">&quot;muros&quot;</span>: MAPA})
+    juego.dibujar_luces([<span class="n">15</span>, <span class="n">15</span>, <span class="n">30</span>])
+    juego.presentar()
+}</code></pre></div><figure><img src="img/juego/126_sombras.png" alt="Captura de «Sombras»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/126_sombras.lince</span></article><article class="ej" id="dibujar-5"><h3>Filtros de imagen</h3><p class="nota"><code>juego.filtro(nombre[, opciones])</code> cambia lo que ya está dibujado: <code>&quot;ondas&quot;</code> (bajo el agua, calor), <code>&quot;onda_expansiva&quot;</code> (una explosión), <code>&quot;lente&quot;</code>, <code>&quot;remolino&quot;</code>, <code>&quot;pixelar&quot;</code>, <code>&quot;desenfocar&quot;</code>, <code>&quot;brillo&quot;</code>, <code>&quot;separar_colores&quot;</code>, <code>&quot;tele&quot;</code> y <code>&quot;viñeta&quot;</code>. Se llama antes del marcador, que así no cambia, y con <code>&quot;zona&quot;</code> solo toca un trozo de la pantalla.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
+
+juego.abrir(<span class="s">&quot;Filtros&quot;</span>, <span class="n">480</span>, <span class="n">270</span>)
+<span class="k">funcion</span> dibujo(<span class="t">numero</span> x, <span class="t">numero</span> <span class="k">y</span>, <span class="t">texto</span> nombre): <span class="k">nulo</span> {
+    <span class="k">para</span> (i = <span class="n">0</span>; i &lt; <span class="n">8</span>; i++) { juego.rectangulo(x + i * <span class="n">20</span>, <span class="k">y</span>, <span class="n">10</span>, <span class="n">134</span>, [<span class="n">50</span> + i * <span class="n">20</span>, <span class="n">90</span>, <span class="n">200</span> - i * <span class="n">15</span>]) }
+    juego.circulo(x + <span class="n">80</span>, <span class="k">y</span> + <span class="n">70</span>, <span class="n">34</span>, <span class="s">&quot;#ffd050&quot;</span>)
+    juego.<span class="t">texto</span>(nombre, x + <span class="n">80</span>, <span class="k">y</span> + <span class="n">66</span>, {<span class="s">&quot;alinear&quot;</span>: <span class="s">&quot;centro&quot;</span>, <span class="s">&quot;color&quot;</span>: <span class="s">&quot;#000000&quot;</span>})
+}
+<span class="k">mientras</span> juego.abierto() {
+    juego.limpiar([<span class="n">20</span>, <span class="n">24</span>, <span class="n">40</span>])
+    dibujo(<span class="n">0</span>, <span class="n">0</span>, <span class="s">&quot;ONDAS&quot;</span>)
+    dibujo(<span class="n">160</span>, <span class="n">0</span>, <span class="s">&quot;LENTE&quot;</span>)
+    dibujo(<span class="n">320</span>, <span class="n">0</span>, <span class="s">&quot;REMOLINO&quot;</span>)
+    dibujo(<span class="n">0</span>, <span class="n">136</span>, <span class="s">&quot;PIXELAR&quot;</span>)
+    dibujo(<span class="n">160</span>, <span class="n">136</span>, <span class="s">&quot;DESENFOCAR&quot;</span>)
+    dibujo(<span class="n">320</span>, <span class="n">136</span>, <span class="s">&quot;TELE&quot;</span>)
+    juego.filtro(<span class="s">&quot;ondas&quot;</span>, {<span class="s">&quot;fuerza&quot;</span>: <span class="n">5</span>, <span class="s">&quot;longitud&quot;</span>: <span class="n">40</span>, <span class="s">&quot;zona&quot;</span>: [<span class="n">0</span>, <span class="n">0</span>, <span class="n">158</span>, <span class="n">134</span>]})
+    juego.filtro(<span class="s">&quot;lente&quot;</span>, {<span class="s">&quot;x&quot;</span>: <span class="n">240</span>, <span class="s">&quot;y&quot;</span>: <span class="n">70</span>, <span class="s">&quot;radio&quot;</span>: <span class="n">60</span>, <span class="s">&quot;fuerza&quot;</span>: <span class="n">0.6</span>})
+    juego.filtro(<span class="s">&quot;remolino&quot;</span>, {<span class="s">&quot;x&quot;</span>: <span class="n">400</span>, <span class="s">&quot;y&quot;</span>: <span class="n">70</span>, <span class="s">&quot;radio&quot;</span>: <span class="n">60</span>, <span class="s">&quot;fuerza&quot;</span>: <span class="n">120</span>})
+    juego.filtro(<span class="s">&quot;pixelar&quot;</span>, {<span class="s">&quot;tamaño&quot;</span>: <span class="n">6</span>, <span class="s">&quot;zona&quot;</span>: [<span class="n">0</span>, <span class="n">136</span>, <span class="n">158</span>, <span class="n">134</span>]})
+    juego.filtro(<span class="s">&quot;desenfocar&quot;</span>, {<span class="s">&quot;fuerza&quot;</span>: <span class="n">5</span>, <span class="s">&quot;zona&quot;</span>: [<span class="n">160</span>, <span class="n">136</span>, <span class="n">158</span>, <span class="n">134</span>]})
+    juego.filtro(<span class="s">&quot;tele&quot;</span>, {<span class="s">&quot;zona&quot;</span>: [<span class="n">320</span>, <span class="n">136</span>, <span class="n">160</span>, <span class="n">134</span>]})
+    juego.presentar()
+}</code></pre></div><figure><img src="img/juego/127_filtros.png" alt="Captura de «Filtros de imagen»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/127_filtros.lince</span></article><article class="ej" id="dibujar-6"><h3>Un filtro propio</h3><p class="nota"><code>juego.deformar(funcion)</code> llama a tu función en una rejilla de puntos de la pantalla (<code>&quot;columnas&quot;</code> × <code>&quot;filas&quot;</code>, 24 × 16). Recibe el punto y el tiempo, y devuelve <code>[dx, dy]</code>: cuánto se mueve la imagen ahí. Con un color al final, <code>[dx, dy, [r, g, b]]</code>, además la tiñe.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
+<span class="k">importar</span> <span class="s">&quot;matematica&quot;</span>
+
+juego.abrir(<span class="s">&quot;Un filtro propio&quot;</span>, <span class="n">480</span>, <span class="n">270</span>)
+<span class="k">funcion</span> bandera(<span class="t">numero</span> x, <span class="t">numero</span> <span class="k">y</span>, <span class="t">numero</span> t): <span class="t">lista</span> {
+    <span class="k">sea</span> ola = matematica.seno(x / <span class="n">60</span> - t * <span class="n">4</span>)
+    <span class="k">sea</span> luz = <span class="n">200</span> + ola * <span class="n">55</span>
+    <span class="k">devolver</span> [<span class="n">0</span>, ola * <span class="n">14</span>, [luz, luz, luz]]
+}
+<span class="k">mientras</span> juego.abierto() {
+    juego.limpiar([<span class="n">90</span>, <span class="n">160</span>, <span class="n">220</span>])
+    juego.rectangulo(<span class="n">60</span>, <span class="n">50</span>, <span class="n">360</span>, <span class="n">56</span>, <span class="s">&quot;#d03030&quot;</span>)
+    juego.rectangulo(<span class="n">60</span>, <span class="n">106</span>, <span class="n">360</span>, <span class="n">56</span>, <span class="s">&quot;#f0f0f0&quot;</span>)
+    juego.rectangulo(<span class="n">60</span>, <span class="n">162</span>, <span class="n">360</span>, <span class="n">56</span>, <span class="s">&quot;#3060c0&quot;</span>)
+    juego.deformar(bandera)
+    juego.presentar()
+}</code></pre></div><figure><img src="img/juego/128_deformar.png" alt="Captura de «Un filtro propio»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/128_deformar.lince</span></article></section>
 <section id="texto-y-letras"><h2>Texto y letras</h2><article class="ej" id="texto-y-letras-0"><h3>Texto con la letra incluida</h3><p class="nota">Lince trae una letra de píxeles (mayúsculas, cifras, signos; las tildes y la ñ se marcan). <code>escala</code> la agranda, <code>color</code> la pinta y <code>alinear</code> (<code>&quot;centro&quot;</code> o <code>&quot;derecha&quot;</code>) cambia de qué lado cuenta la <code>x</code>. <code>juego.ancho_texto()</code> dice lo que ocupa, para centrar a mano.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
 
 juego.abrir(<span class="s">&quot;Texto&quot;</span>, <span class="n">480</span>, <span class="n">270</span>)
@@ -415,6 +476,51 @@ juego.abrir(<span class="s">&quot;Animador&quot;</span>, <span class="n">480</sp
     juego.<span class="t">texto</span>(<span class="s">&quot;ANIMACIÓN: {pj[&quot;</span>actual<span class="s">&quot;]}&quot;</span>, <span class="n">20</span>, <span class="n">20</span>, {<span class="s">&quot;escala&quot;</span>: <span class="n">2</span>})
     juego.presentar()
 }</code></pre></div><figure><img src="img/juego/510_animador.png" alt="Captura de «El animador»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/510_animador.lince</span></article></section>
+<section id="huesos"><h2>Huesos</h2><article class="ej" id="huesos-0"><h3>Un personaje hecho de huesos</h3><p class="nota">En vez de dibujar cada cuadro, el personaje son unas pocas piezas que cuelgan de huesos, y la animación dice cuánto gira cada hueso y cuándo. Cada hueso empieza en el <code>x</code>, <code>y</code> medido desde su <code>&quot;padre&quot;</code>; cada pieza, medida desde su hueso.</p><p class="nota"><code>juego.huesos.animar</code> pasa de una animación a otra mezclándolas. Los datos pueden ir en un <code>.json</code>: <code>juego.huesos.crear(&quot;caballero.json&quot;)</code>.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
+
+juego.abrir(<span class="s">&quot;Huesos&quot;</span>, <span class="n">320</span>, <span class="n">200</span>, {<span class="s">&quot;escala&quot;</span>: <span class="n">2</span>})
+<span class="k">funcion</span> pieza(<span class="t">numero</span> ancho, <span class="t">numero</span> alto, <span class="t">texto</span> color): cualquiera { <span class="k">devolver</span> juego.sprite([<span class="s">&quot;a&quot;</span> * ancho] * alto, {<span class="s">&quot;a&quot;</span>: color}) }
+
+<span class="k">sea</span> yo = juego.huesos.crear({
+    <span class="s">&quot;huesos&quot;</span>: {
+        <span class="s">&quot;cuerpo&quot;</span>: {<span class="s">&quot;y&quot;</span>: -<span class="n">40</span>},
+        <span class="s">&quot;cabeza&quot;</span>: {<span class="s">&quot;padre&quot;</span>: <span class="s">&quot;cuerpo&quot;</span>, <span class="s">&quot;y&quot;</span>: -<span class="n">26</span>},
+        <span class="s">&quot;brazo&quot;</span>: {<span class="s">&quot;padre&quot;</span>: <span class="s">&quot;cuerpo&quot;</span>, <span class="s">&quot;y&quot;</span>: -<span class="n">22</span>},
+        <span class="s">&quot;mano&quot;</span>: {<span class="s">&quot;padre&quot;</span>: <span class="s">&quot;brazo&quot;</span>, <span class="s">&quot;y&quot;</span>: <span class="n">16</span>},
+        <span class="s">&quot;muslo_a&quot;</span>: {<span class="s">&quot;padre&quot;</span>: <span class="s">&quot;cuerpo&quot;</span>, <span class="s">&quot;x&quot;</span>: -<span class="n">3</span>},
+        <span class="s">&quot;pie_a&quot;</span>: {<span class="s">&quot;padre&quot;</span>: <span class="s">&quot;muslo_a&quot;</span>, <span class="s">&quot;y&quot;</span>: <span class="n">20</span>},
+        <span class="s">&quot;muslo_b&quot;</span>: {<span class="s">&quot;padre&quot;</span>: <span class="s">&quot;cuerpo&quot;</span>, <span class="s">&quot;x&quot;</span>: <span class="n">3</span>},
+        <span class="s">&quot;pie_b&quot;</span>: {<span class="s">&quot;padre&quot;</span>: <span class="s">&quot;muslo_b&quot;</span>, <span class="s">&quot;y&quot;</span>: <span class="n">20</span>}},
+    <span class="s">&quot;piezas&quot;</span>: [
+        {<span class="s">&quot;hueso&quot;</span>: <span class="s">&quot;muslo_a&quot;</span>, <span class="s">&quot;imagen&quot;</span>: pieza(<span class="n">9</span>, <span class="n">22</span>, <span class="s">&quot;#304070&quot;</span>), <span class="s">&quot;y&quot;</span>: <span class="n">10</span>},
+        {<span class="s">&quot;hueso&quot;</span>: <span class="s">&quot;pie_a&quot;</span>, <span class="s">&quot;imagen&quot;</span>: pieza(<span class="n">8</span>, <span class="n">20</span>, <span class="s">&quot;#4060a0&quot;</span>), <span class="s">&quot;y&quot;</span>: <span class="n">10</span>},
+        {<span class="s">&quot;hueso&quot;</span>: <span class="s">&quot;muslo_b&quot;</span>, <span class="s">&quot;imagen&quot;</span>: pieza(<span class="n">9</span>, <span class="n">22</span>, <span class="s">&quot;#405090&quot;</span>), <span class="s">&quot;y&quot;</span>: <span class="n">10</span>},
+        {<span class="s">&quot;hueso&quot;</span>: <span class="s">&quot;pie_b&quot;</span>, <span class="s">&quot;imagen&quot;</span>: pieza(<span class="n">8</span>, <span class="n">20</span>, <span class="s">&quot;#5070c0&quot;</span>), <span class="s">&quot;y&quot;</span>: <span class="n">10</span>},
+        {<span class="s">&quot;hueso&quot;</span>: <span class="s">&quot;cuerpo&quot;</span>, <span class="s">&quot;imagen&quot;</span>: pieza(<span class="n">20</span>, <span class="n">30</span>, <span class="s">&quot;#d05040&quot;</span>), <span class="s">&quot;y&quot;</span>: -<span class="n">12</span>},
+        {<span class="s">&quot;hueso&quot;</span>: <span class="s">&quot;cabeza&quot;</span>, <span class="s">&quot;imagen&quot;</span>: pieza(<span class="n">18</span>, <span class="n">18</span>, <span class="s">&quot;#f0c090&quot;</span>), <span class="s">&quot;y&quot;</span>: -<span class="n">9</span>},
+        {<span class="s">&quot;hueso&quot;</span>: <span class="s">&quot;brazo&quot;</span>, <span class="s">&quot;imagen&quot;</span>: pieza(<span class="n">7</span>, <span class="n">18</span>, <span class="s">&quot;#e06050&quot;</span>), <span class="s">&quot;y&quot;</span>: <span class="n">8</span>},
+        {<span class="s">&quot;hueso&quot;</span>: <span class="s">&quot;mano&quot;</span>, <span class="s">&quot;imagen&quot;</span>: pieza(<span class="n">6</span>, <span class="n">16</span>, <span class="s">&quot;#f0c090&quot;</span>), <span class="s">&quot;y&quot;</span>: <span class="n">8</span>}],
+    <span class="s">&quot;animaciones&quot;</span>: {
+        <span class="s">&quot;quieto&quot;</span>: {<span class="s">&quot;segundos&quot;</span>: <span class="n">2</span>, <span class="s">&quot;claves&quot;</span>: {<span class="s">&quot;cuerpo&quot;</span>: [[<span class="n">0</span>, <span class="n">0</span>], [<span class="n">1</span>, <span class="n">3</span>], [<span class="n">2</span>, <span class="n">0</span>]]}},
+        <span class="s">&quot;correr&quot;</span>: {<span class="s">&quot;segundos&quot;</span>: <span class="n">0.6</span>, <span class="s">&quot;claves&quot;</span>: {
+            <span class="s">&quot;cuerpo&quot;</span>: [[<span class="n">0</span>, <span class="n">8</span>, <span class="n">0</span>, <span class="n">0</span>], [<span class="n">0.15</span>, <span class="n">8</span>, <span class="n">0</span>, -<span class="n">5</span>], [<span class="n">0.3</span>, <span class="n">8</span>, <span class="n">0</span>, <span class="n">0</span>], [<span class="n">0.45</span>, <span class="n">8</span>, <span class="n">0</span>, -<span class="n">5</span>], [<span class="n">0.6</span>, <span class="n">8</span>, <span class="n">0</span>, <span class="n">0</span>]],
+            <span class="s">&quot;brazo&quot;</span>: [[<span class="n">0</span>, <span class="n">50</span>], [<span class="n">0.3</span>, -<span class="n">50</span>], [<span class="n">0.6</span>, <span class="n">50</span>]],
+            <span class="s">&quot;mano&quot;</span>: [[<span class="n">0</span>, -<span class="n">70</span>]],
+            <span class="s">&quot;muslo_a&quot;</span>: [[<span class="n">0</span>, -<span class="n">50</span>], [<span class="n">0.3</span>, <span class="n">40</span>], [<span class="n">0.6</span>, -<span class="n">50</span>]],
+            <span class="s">&quot;pie_a&quot;</span>: [[<span class="n">0</span>, <span class="n">20</span>], [<span class="n">0.3</span>, <span class="n">60</span>], [<span class="n">0.45</span>, <span class="n">90</span>], [<span class="n">0.6</span>, <span class="n">20</span>]],
+            <span class="s">&quot;muslo_b&quot;</span>: [[<span class="n">0</span>, <span class="n">40</span>], [<span class="n">0.3</span>, -<span class="n">50</span>], [<span class="n">0.6</span>, <span class="n">40</span>]],
+            <span class="s">&quot;pie_b&quot;</span>: [[<span class="n">0</span>, <span class="n">60</span>], [<span class="n">0.15</span>, <span class="n">90</span>], [<span class="n">0.3</span>, <span class="n">20</span>], [<span class="n">0.6</span>, <span class="n">60</span>]]}}}})
+
+<span class="k">mientras</span> juego.abierto() {
+    juego.huesos.animar(yo, <span class="k">si</span> juego.tecla(<span class="s">&quot;espacio&quot;</span>) { <span class="s">&quot;quieto&quot;</span> } <span class="k">sino</span> { <span class="s">&quot;correr&quot;</span> })
+    juego.limpiar([<span class="n">40</span>, <span class="n">50</span>, <span class="n">70</span>])
+    juego.rectangulo(<span class="n">0</span>, <span class="n">160</span>, <span class="n">320</span>, <span class="n">40</span>, [<span class="n">60</span>, <span class="n">90</span>, <span class="n">60</span>])
+    juego.huesos.dibujar(yo, <span class="n">100</span>, <span class="n">162</span>)
+    juego.huesos.dibujar(yo, <span class="n">220</span>, <span class="n">162</span>, {<span class="s">&quot;espejo&quot;</span>: <span class="k">verdadero</span>, <span class="s">&quot;escala&quot;</span>: <span class="n">1.5</span>})
+    <span class="k">sea</span> m = juego.huesos.punto(yo, <span class="s">&quot;mano&quot;</span>, <span class="n">100</span>, <span class="n">162</span>, {<span class="s">&quot;dentro&quot;</span>: [<span class="n">0</span>, <span class="n">16</span>]})     <span class="c"># la punta de la mano</span>
+    juego.circulo(m[<span class="n">0</span>], m[<span class="n">1</span>], <span class="n">4</span>, <span class="s">&quot;#ffff80&quot;</span>)
+    juego.presentar()
+}</code></pre></div><figure><img src="img/juego/520_huesos.png" alt="Captura de «Un personaje hecho de huesos»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/520_huesos.lince</span></article></section>
 <section id="entrada"><h2>Entrada</h2><article class="ej" id="entrada-0"><h3>Teclas y ratón</h3><p class="nota"><code>juego.tecla(&quot;derecha&quot;)</code> dice si está pulsada ahora; <code>juego.tecla_pulsada(&quot;espacio&quot;)</code>, si se ha pulsado en este fotograma (para saltar una sola vez), y <code>juego.tecla_soltada()</code>, si se ha soltado. Igual con los botones del mando (<code>boton</code>, <code>boton_pulsado</code>, <code>boton_soltado</code>). <code>juego.raton()</code> da <code>[x, y]</code> y <code>juego.clic(1)</code>, si se ha hecho clic con el botón izquierdo (<code>juego.boton_raton(1)</code> si está pulsado, y <code>juego.boton_raton_soltado(1)</code> si se acaba de soltar).</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
 
 juego.abrir(<span class="s">&quot;Entrada&quot;</span>, <span class="n">480</span>, <span class="n">270</span>)
@@ -1167,6 +1273,25 @@ juego.definir_accion(<span class="s">&quot;zarpazo&quot;</span>, [<span class="s
     juego.dibujar_particulas()
     juego.presentar()
 }</code></pre></div><figure><img src="img/juego/2110_peleas.png" alt="Captura de «Golpes que se notan»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/2110_peleas.lince</span></article></section>
+<section id="juego-en-red"><h2>Juego en red</h2><article class="ej" id="juego-en-red-0"><h3>Una partida en red</h3><p class="nota">El módulo <code>red</code> junta de 2 a 16 jugadores. Uno crea la partida (<code>red.crear</code>) y los demás se unen (<code>red.unirse</code>), con su dirección o buscándola en la misma wifi con <code>red.buscar</code>. En cada fotograma se recoge lo que ha llegado con <code>red.recibir()</code>, hasta que da <code>nulo</code>.</p><p class="nota">Aquí uno solo crea la partida y espera. El ejemplo entero, para jugar varios, es <code>examples/16_en_red.lince</code>. No hay servidor de Lince ni cifrado: por internet, quien crea la partida tiene que abrir el puerto en su router.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
+<span class="k">importar</span> <span class="s">&quot;red&quot;</span>
+
+juego.abrir(<span class="s">&quot;En red&quot;</span>, <span class="n">320</span>, <span class="n">180</span>, {<span class="s">&quot;escala&quot;</span>: <span class="n">2</span>})
+<span class="k">sea</span> gente = [<span class="s">&quot;Ana&quot;</span>]
+red.crear(<span class="n">45871</span>, {<span class="s">&quot;nombre&quot;</span>: <span class="s">&quot;Ana&quot;</span>, <span class="s">&quot;juego&quot;</span>: <span class="s">&quot;ejemplo 1&quot;</span>, <span class="s">&quot;visible&quot;</span>: <span class="k">falso</span>})
+<span class="k">mientras</span> juego.abierto() {
+    <span class="k">sea</span> s = red.recibir()
+    <span class="k">mientras</span> s != <span class="k">nulo</span> {                                                  <span class="c"># todo lo que ha llegado</span>
+        <span class="k">si</span> s[<span class="s">&quot;tipo&quot;</span>] == <span class="s">&quot;entra&quot;</span> { gente.agregar(s[<span class="s">&quot;nombre&quot;</span>]) }
+        <span class="k">si</span> s[<span class="s">&quot;tipo&quot;</span>] == <span class="s">&quot;mensaje&quot;</span> { <span class="k">escribir</span>(<span class="s">&quot;{s[&quot;</span>de<span class="s">&quot;]}: {s[&quot;</span>datos<span class="s">&quot;]}&quot;</span>) }       <span class="c"># lo que envió con red.enviar(...)</span>
+        s = red.recibir()
+    }
+    juego.limpiar([<span class="n">25</span>, <span class="n">30</span>, <span class="n">50</span>])
+    juego.<span class="t">texto</span>(<span class="s">&quot;ESPERANDO JUGADORES&quot;</span>, <span class="n">160</span>, <span class="n">60</span>, {<span class="s">&quot;escala&quot;</span>: <span class="n">2</span>, <span class="s">&quot;alinear&quot;</span>: <span class="s">&quot;centro&quot;</span>})
+    juego.<span class="t">texto</span>(<span class="s">&quot;{red.estado()}: {gente.longitud()} de 4&quot;</span>, <span class="n">160</span>, <span class="n">90</span>, {<span class="s">&quot;alinear&quot;</span>: <span class="s">&quot;centro&quot;</span>})
+    juego.presentar()
+}
+red.cerrar()</code></pre></div><figure><img src="img/juego/2310_red.png" alt="Captura de «Una partida en red»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/2310_red.lince</span></article></section>
 <section id="compartir-el-juego"><h2>Compartir el juego</h2><article class="ej" id="compartir-el-juego-0"><h3>Un ejecutable, un .zip, un .apk</h3><p class="nota"><code>lince compilar</code> hace un ejecutable con el juego dentro (el código, lo que importa y las imágenes, sonidos, fuentes y mapas que nombra), que funciona sin instalar Lince. <code>lince repartir</code> hace una carpeta y un <code>.zip</code> listos para compartir, con SDL2 dentro.</p><p class="nota">Para el móvil, <code>--android</code> hace el <code>.apk</code> para instalarlo y <code>--aab</code> el paquete que pide Google Play, firmados por Lince sin Java ni el SDK de Android. Cada versión nueva lleva un <code>--version</code> mayor.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code>lince compilar mi_juego.lince -o mi_juego
 lince repartir mi_juego.lince                       # mi_juego-linux.zip o mi_juego-windows.zip
 lince repartir mi_juego.lince --incluir niveles     # con una carpeta que el código no nombra

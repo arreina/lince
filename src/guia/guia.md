@@ -122,7 +122,8 @@ escribir("puntos {puntos}")
 - **Mapas:** `mapa.crear`, `mapa.tiled`, `mapa.mover` (chocar con las paredes), `mapa.camino`
 - **Física:** `fisica.mundo`, `fisica.cuerpo`, `fisica.avanzar`
 - **Enemigos:** `pensar`, `seguir`, `huir`, `patrullar`, `en_grupo`
-- **Aspecto:** `camara`, `particulas`, `temblor`, `luz`, `suavizar`, `animador`
+- **Aspecto:** `camara`, `particulas`, `temblor`, `luz` (con sombras: `"muros"`), `filtro`, `suavizar`, `animador`, `huesos`
+- **Varios jugadores en red:** el módulo `red` (`lince guia red`)
 - **Partida:** `guardar_partida`, `cargar_partida` · **Idiomas:** `traducir`
 - **Cosas que duran** (un ataque, una cuenta atrás): una `tarea` con `esperar(0.5)`
 

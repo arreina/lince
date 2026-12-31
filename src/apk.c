@@ -780,6 +780,10 @@ static void hacer_ficha(const char *juego, const char *salida, const ApkOpciones
                        "   - Seguridad de los datos: un juego de Lince no recoge ni comparte datos\n"
                        "     (las partidas se guardan en el propio móvil), salvo que tú añadas algo.\n"
                        "   - Anuncios: no tiene.\n");
+        if (usos & USO_INTERNET)
+            fprintf(f, "   - Juego en red: el juego se conecta con otros aparatos. Si envía nombres u otros\n"
+                       "     datos de los jugadores, dilo en la seguridad de los datos, y en la\n"
+                       "     clasificación del contenido, que los jugadores se relacionan entre sí.\n");
         if (usos & USO_COMPRAS)
             fprintf(f, "   - Compras en la aplicación: SÍ tiene. Crea los productos en Monetizar →\n"
                        "     Productos integrados en la aplicación (con este .aab ya subido), y prueba\n"
@@ -791,7 +795,7 @@ static void hacer_ficha(const char *juego, const char *salida, const ApkOpciones
                    "   - Permisos: VIBRATE (la vibración)%s%s%s.\n",
                 usos & USO_ANUNCIOS ? "; con anuncios, solo los aptos para niños" : "",
                 usos & USO_RED ? ", ACCESS_NETWORK_STATE (saber si hay conexión)" : "",
-                usos & USO_ANUNCIOS ? ", INTERNET y AD_ID (los anuncios)" : usos & USO_COMPRAS ? ", INTERNET" : "",
+                usos & USO_ANUNCIOS ? ", INTERNET y AD_ID (los anuncios)" : usos & (USO_COMPRAS | USO_INTERNET) ? ", INTERNET" : "",
                 usos & USO_COMPRAS ? " y BILLING (las compras)" : "");
         fclose(f);
         printf("   + LEEME.txt (lo que pide Google Play, paso a paso)\n");
@@ -814,7 +818,7 @@ static int es_dex(const char *x) {
 static int elegir_variante(Entrada *e, int num, int usos, const char *plantilla) {
     const char *v = (usos & USO_ANUNCIOS) && (usos & USO_COMPRAS) ? "anuncios_compras" :
                     (usos & USO_ANUNCIOS) ? "anuncios" : (usos & USO_COMPRAS) ? "compras" :
-                    (usos & USO_RED) ? "red" : NULL;
+                    (usos & USO_INTERNET) ? "internet" : (usos & USO_RED) ? "red" : NULL;
     char prefijo[64];
     snprintf(prefijo, sizeof prefijo, "variantes/%s/", v ? v : "");
     size_t lp = strlen(prefijo);
@@ -822,10 +826,10 @@ static int elegir_variante(Entrada *e, int num, int usos, const char *plantilla)
     for (int i = 0; v && i < num; i++)
         if (strncmp(e[i].nombre, prefijo, lp) == 0) { hay = 1; dex_propio |= es_dex(e[i].nombre + lp); }
     if (v && !hay) {
-        if (usos & (USO_ANUNCIOS | USO_COMPRAS)) {
-            fprintf(stderr, "\n❌ El juego usa %s, y la plantilla '%s' no los trae\n"
+        if (usos & (USO_ANUNCIOS | USO_COMPRAS | USO_INTERNET)) {
+            fprintf(stderr, "\n❌ El juego usa %s, y la plantilla '%s' no lo trae\n"
                             "   (es de una versión de Lince anterior): descarga la nueva.\n\n",
-                    usos & USO_ANUNCIOS ? "anuncios" : "compras", plantilla);
+                    usos & USO_ANUNCIOS ? "anuncios" : usos & USO_COMPRAS ? "compras" : "la red (el módulo red)", plantilla);
             return 0;
         }
         fprintf(stderr, "⚠  La plantilla '%s' no trae el permiso de la red (es de una versión de\n"

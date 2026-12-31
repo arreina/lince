@@ -152,7 +152,11 @@ rompe. El orden puede cambiar si un juego de verdad (o lince-motor) pide antes o
 ### 2.4 — Luces y sombras 2D (publicada)
 - [x] Oscurecer la escena y poner luces con su color, radio y forma (antorchas, linternas, el
   brillo de un disparo), que respeten la cámara y las capas.
-- [ ] Sombras que proyectan las paredes (la luz no pasa a través): solo si algún juego lo pide.
+- [x] Sombras que proyectan las paredes (la luz no pasa a través), sin publicar.
+
+### Lo que faltaba para hacer cualquier juego 2D (sin publicar; lo pidió el autor)
+- [x] Juego en red (`red`), filtros de imagen (`filtro`, `deformar`) y personajes de huesos (`huesos`).
+- [ ] Probar `red` en un móvil de verdad y entre Windows y Linux.
 
 ### 2.5 — Enemigos con cabeza (publicada)
 - [x] Máquinas de estados (patrullar, perseguir, atacar, huir) y comportamientos de movimiento
@@ -235,7 +239,7 @@ rompe. El orden puede cambiar si un juego de verdad (o lince-motor) pide antes o
 - [ ] Lo que haya quedado mal en la 2.x se va apuntando aquí. Si al llegar hay algo, propuesta,
   el autor aprueba cada cambio y `lince migrar`, como en la 2.0. Si no hay nada, no hay 3.0.
 
-Fuera del plan (decisión del autor): juego en red (se quitó a propósito), consolas (depende de
+Fuera del plan (decisión del autor): consolas (depende de
 que Nintendo y Sony aprueben; iría en un repositorio privado), macOS y navegador (descartados).
 Solo si un juego lo pide: la máquina virtual (ver Rendimiento) y los mapas hexagonales de Tiled.
 
@@ -300,7 +304,7 @@ Nada pendiente ahora mismo.
 
 - **Versiones:** el número está en `src/version.h` y lo nuevo de cada una en `NOVEDADES.md`. Al subir la etiqueta `vX.Y.Z`, la CI publica la versión con Lince para Linux y Windows, la plantilla de Android y la extensión de VS Code.
 
-- Lince es un lenguaje para videojuegos, no de propósito general. Los módulos de servidor, bases de datos, red, etc. se quitaron (siguen en el historial).
+- Lince es un lenguaje para videojuegos, no de propósito general. Los módulos de servidor, bases de datos, etc. se quitaron (siguen en el historial). La red volvió solo para las partidas de los juegos (`red`), sin HTTP ni servidores.
 - **Este repositorio es solo el lenguaje.** El editor visual será lince-motor, un proyecto aparte.
 - **`lince compilar` empaqueta el intérprete con el programa.** No hay un compilador a C aparte.
 - **Funciona en Linux y en Windows.** macOS no se va a soportar.

@@ -15,13 +15,14 @@
 #include "lexer.h"
 #include "parser.h"
 
-static const char *const NOMBRES[5] = { "programas", "archivos", "entorno", "anuncios", "compras" };
-static const char *const QUE_ES[5] = {
+static const char *const NOMBRES[PERMISOS] = { "programas", "archivos", "entorno", "anuncios", "compras", "red" };
+static const char *const QUE_ES[PERMISOS] = {
     "ejecutar programas de tu ordenador",
     "leer, escribir o borrar archivos",
     "leer o cambiar las variables de entorno",
     "enseñar anuncios",
     "hacer compras",
+    "conectarse con otros aparatos por la red",
 };
 
 /* Las funciones que piden algo; las que no están aquí no piden nada */
@@ -39,6 +40,7 @@ static const struct { const char *nombre; int todo, entero; } MODULOS[] = {
     {"sistema", PERMISO_PROGRAMAS | PERMISO_ENTORNO, 0}, {"bytes", PERMISO_ARCHIVOS, 0},
     {"juego", PERMISO_PROGRAMAS | PERMISO_ARCHIVOS, 0},  {"archivos", PERMISO_ARCHIVOS, 1},
     {"anuncios", PERMISO_ANUNCIOS, 1},                   {"compras", PERMISO_COMPRAS, 1},
+    {"red", PERMISO_RED, 1},
 };
 #define NMODULOS (int)(sizeof MODULOS / sizeof MODULOS[0])
 
@@ -57,7 +59,7 @@ static int modulo_de(Busca *b, const char *nombre) {
 }
 
 static void pide(Busca *b, int permiso, int linea, const char *modulo, const char *funcion) {
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < PERMISOS; i++) {
         if (!(permiso & (1 << i)) || (b->p->permisos & (1 << i))) continue;
         b->p->permisos |= 1 << i;
         snprintf(b->p->porque[i], sizeof b->p->porque[i], "línea %d: %.60s%s%.60s", linea, modulo, funcion ? "." : "", funcion ? funcion : "");
@@ -122,7 +124,7 @@ void permisos_de(const char *codigo, Permisos *p) {
 
 void permisos_a_texto(int permisos, char *out, size_t max) {
     out[0] = '\0';
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < PERMISOS; i++) {
         if (!(permisos & (1 << i))) continue;
         size_t l = strlen(out);
         snprintf(out + l, max - l, "%s%s", l ? "," : "", NOMBRES[i]);
@@ -136,8 +138,8 @@ int permisos_de_texto(const char *texto) {
     while (*texto) {
         size_t l = strcspn(texto, ",");
         int k = 0;
-        while (k < 5 && (strlen(NOMBRES[k]) != l || strncmp(NOMBRES[k], texto, l) != 0)) k++;
-        if (k == 5) return -1;
+        while (k < PERMISOS && (strlen(NOMBRES[k]) != l || strncmp(NOMBRES[k], texto, l) != 0)) k++;
+        if (k == PERMISOS) return -1;
         r |= 1 << k;
         texto += l;
         if (*texto == ',') texto++;
@@ -155,7 +157,7 @@ void permisos_contar(const Permisos *p) {
     if (!p->permisos) printf("   Permisos: ninguno especial (no toca nada fuera del juego)\n");
     else {
         printf("   ⚠️  Este paquete puede:\n");
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < PERMISOS; i++)
             if (p->permisos & (1 << i)) printf("      - %s   (%s)\n", QUE_ES[i], p->porque[i]);
     }
     for (int i = 0; i < p->notros; i++)
