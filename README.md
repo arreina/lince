@@ -116,7 +116,8 @@ lince nuevo mi_juego              # crear un juego nuevo listo para cambiarlo
 lince compilar programa.lince     # crear un ejecutable autónomo
 lince repartir juego.lince        # .zip (itch.io), instalador de Windows o archivo único de Linux
 lince depurar programa.lince      # depurar paso a paso
-lince comprobar programa.lince    # sin ejecutar: la sintaxis y avisos de descuidos
+lince comprobar programa.lince    # sin ejecutar: la sintaxis y avisos (--estricto, --json)
+lince guia                        # cómo se programa en Lince (también para una IA) y la ayuda de cada función
 lince formatear programa.lince    # dejarlo con el estilo de Lince
 lince migrar .                    # pasar el código a la forma de la 2.0 (--comprobar: solo decir qué)
 lince documentar libreria.lince   # la ayuda de sus comentarios, en Markdown

@@ -87,10 +87,88 @@ MINGW*|MSYS*|CYGWIN*) echo "  (paquetes con versión: no se prueban en Windows, 
     if "$LINCE" instalar > "$TMP/cambio.txt" 2>&1; then mal "aceptó un paquete que ha cambiado"
     else grep -q "ha cambiado" "$TMP/cambio.txt" && [ ! -f paquetes/estrellas.lince ] \
         && bien "si el paquete ha cambiado, no lo instala y lo dice" || mal "no avisó bien del cambio"; fi
+    # ── permisos: lo que puede tocar cada paquete ──
+    paq() { mkdir -p "$TMP/raw/ana/$1/$2"; cat > "$TMP/raw/ana/$1/$2/$1.lince"; }
+    pide() {  # pide "qué" paquete permisos
+        salida="$(echo n | "$LINCE" instalar "https://github.com/ana/$2@v1" 2>&1)"
+        p="$(echo s | "$LINCE" instalar "https://github.com/ana/$2@v1" > /dev/null 2>&1; grep "^$2 " lince.paquetes | awk '{print $5}')"
+        [ "$p" = "$3" ] && bien "permisos: $1" || { mal "permisos: $1. Esperaba '$3' y salió '$p':"; echo "$salida" | sed 's/^/      /'; }
+    }
+    paq inocente v1 <<'L'
+importar "sistema"
+importar "juego"
+funcion f(): texto { devolver sistema.plataforma() }
+funcion g(): nulo { juego.circulo(1, 2, 3) }
+L
+    pide "mirar la plataforma o dibujar no pide nada" inocente ninguno
+    paq orden v1 <<'L'
+importar "sistema"
+funcion f(): texto { devolver "{sistema.ejecutar("ls")}" }
+L
+    pide "ejecutar programas, aunque vaya dentro de un texto" orden programas
+    paq disfraz v1 <<'L'
+importar "sistema" como s
+importar "archivos"
+sea a = archivos
+sea x = s.proceso("ls")
+L
+    pide "con alias, y un módulo guardado en una variable" disfraz programas,archivos
+    paq sin_importar v1 <<'L'
+funcion f(): nulo { archivos.eliminar("partida.json") }
+L
+    pide "usar un módulo que importa el juego" sin_importar archivos
+    paq jugador v1 <<'L'
+importar "juego"
+funcion f(): cualquiera { devolver juego.jugar("otro.lince") }
+L
+    pide "juego.jugar lanza un programa" jugador programas
+    rm -f paquetes/orden.lince
+    echo n | "$LINCE" instalar https://github.com/ana/orden@v1 > "$TMP/no.txt" 2>&1
+    grep -q "ejecutar programas de tu ordenador   (línea 2: sistema.ejecutar)" "$TMP/no.txt" && [ ! -f paquetes/orden.lince ] \
+        && bien "antes de instalar dice lo que pide y dónde, y con «n» no lo instala" || { mal "no contó bien los permisos"; cat "$TMP/no.txt"; }
+    sed -i.bak "s#^orden .*#orden  v1  https://github.com/ana/orden  $(sha256sum "$TMP/raw/ana/orden/v1/orden.lince" | cut -d' ' -f1)  ninguno#" lince.paquetes
+    if "$LINCE" instalar > "$TMP/mas.txt" 2>&1; then mal "instaló un paquete que pide más de lo apuntado"
+    else grep -q "pide más de lo apuntado" "$TMP/mas.txt" && [ ! -f paquetes/orden.lince ] \
+        && bien "«lince instalar» no pone uno que pide más de lo apuntado" || { mal "no avisó bien"; cat "$TMP/mas.txt"; }; fi
+    printf 'x  v1  https://e.com/x.lince%s  \n../fuera  v1  https://e.com/y.lince\n' "';touch\${IFS}$TMP/colado;'" > lince.paquetes
+    "$LINCE" instalar > "$TMP/malo.txt" 2>&1
+    [ ! -e "$TMP/colado" ] && [ ! -e fuera.lince ] && grep -q "'../fuera' no sirve como nombre" "$TMP/malo.txt" \
+        && bien "un lince.paquetes malicioso no cuela órdenes ni sale de paquetes/" || { mal "lince.paquetes coló algo"; cat "$TMP/malo.txt"; }
+    echo "estrellas  v2.0  https://github.com/ana/estrellas" > lince.paquetes
+    paq roto v1 <<< 'funcion f( {'
+    echo s | "$LINCE" instalar https://github.com/ana/roto@v1 > /dev/null 2>&1; [ $? = 1 ] && [ ! -f paquetes/roto.lince ] \
+        && bien "un paquete con un error de sintaxis no se instala" || mal "instaló un paquete roto"
+    mkdir -p "$TMP/otra" && cd "$TMP/otra"
+    paq orden main <<< 'funcion f(): nulo { sistema.ejecutar("ls") }'
+    echo s | "$LINCE" instalar https://github.com/ana/orden > "$TMP/todos.txt" 2>&1
+    grep -q "ejecutar programas" "$TMP/todos.txt" && [ -f "$HOME/.lince/paquetes/orden.lince" ] \
+        && bien "para todos los juegos (sin versión) también lo dice" || { mal "instalar sin versión"; cat "$TMP/todos.txt"; }
+    cd "$TMP/juego"
+
     "$LINCE" desinstalar estrellas > /dev/null 2>&1
     grep -q "^estrellas" lince.paquetes && mal "desinstalar no lo quitó de lince.paquetes" || bien "desinstalar lo quita de lince.paquetes"
     cd "$RAIZ";;
 esac
+
+# ── lince guia, y lo que dice de verdad funciona ──
+"$LINCE" guia | sin_r > "$TMP/guia.md"
+igual "guia enseña la guía" "$(sin_r < "$RAIZ/src/guia/guia.md")" "$(cat "$TMP/guia.md")"
+"$LINCE" guia juego.colision | grep -q '^| `colision(a, b)`' && bien "guia juego.colision explica la función" || mal "guia juego.colision"
+"$LINCE" guia juego.mapa.mover | grep -q '^| `mapa.mover(' && bien "guia juego.mapa.mover, la de una parte" || mal "guia juego.mapa.mover"
+"$LINCE" guia juego | grep -q 'guardar_partida(' && bien "guia juego las lista" || mal "guia juego"
+"$LINCE" guia fisica | grep -q '^\*\*Física sencilla' && bien "guia fisica encuentra «Física» sin la tilde" || mal "guia fisica"
+"$LINCE" guia tareas | sin_r | head -1 | grep -qx '## Tareas' && bien "guia tareas enseña el tema" || mal "guia tareas"
+"$LINCE" guia esto_no_existe > /dev/null 2>&1 && mal "guia no falla con lo que no existe" || bien "guia de algo que no existe sale con 1"
+mkdir -p "$TMP/g/pruebas"
+awk -v d="$TMP/g" '/^```lince/{n++; f=(n==1? d "/gotas.lince" : d "/pruebas/prueba_gotas.lince"); c=1; next} /^```/{c=0} c{print > f}' "$TMP/guia.md"
+"$LINCE" comprobar --estricto "$TMP/g/gotas.lince" > "$TMP/g/sale.txt" 2>&1 && "$LINCE" comprobar --estricto "$TMP/g/pruebas/prueba_gotas.lince" >> "$TMP/g/sale.txt" 2>&1 \
+    && "$LINCE" formatear --comprobar "$TMP/g/gotas.lince" "$TMP/g/pruebas/prueba_gotas.lince" >> "$TMP/g/sale.txt" 2>&1 \
+    && bien "el código de la guía sale limpio con --estricto y tiene el estilo" || { mal "el código de la guía"; cat "$TMP/g/sale.txt"; }
+if (cd "$TMP/g" && "$LINCE" probar > "$TMP/g/sale.txt" 2>&1); then bien "y su prueba juega el juego"
+else grep -q "SDL2" "$TMP/g/sale.txt" && echo "  (sin SDL2 no se juega el de la guía)" || { mal "la prueba de la guía falla"; cat "$TMP/g/sale.txt"; }; fi
+(cd "$TMP" && "$LINCE" nuevo con_ia > /dev/null)
+grep -q "lince comprobar --estricto con_ia.lince" "$TMP/con_ia/AGENTS.md" && "$LINCE" comprobar --estricto "$TMP/con_ia/con_ia.lince" > /dev/null 2>&1 \
+    && bien "lince nuevo deja un AGENTS.md, y el juego sale limpio" || mal "lince nuevo y su AGENTS.md"
 
 # ── lince migrar (de la 1.x a la 2.0), y lo que la 2.0 dice del código de la 1.x ──
 igual "migrar deja viejo.lince como nuevo.esperado (salvo el comentario de arriba)" "$(sin_r < "$DIR/nuevo.esperado" | tail -n +2)" \

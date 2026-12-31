@@ -69,16 +69,24 @@ static void avisar_stderr(int linea, const char *mensaje) {
     fprintf(stderr, "⚠️  Aviso en línea %d: %s\n", linea, mensaje);
 }
 
-void lsp_analizar(const char *texto) {
+static int _solo_sintaxis = 0;        /* ver lsp_comprobar_sintaxis */
+
+Nodo *lsp_avisos(const char *texto, void (*avisar)(int linea, const char *mensaje)) {
     Lexer  *l = lexer_crear(texto);
     int     n = 0;
     Token  *t = lexer_tokenizar(l, &n);
     Parser *p = parser_crear(t, n);
     Nodo *programa = parser_parsear(p);   /* termina el proceso si hay un error */
+    if (!avisar) return programa;
     lsp_conocer_importados(p, texto, _ruta_analizada);
-    parser_avisos(p, avisar_stderr);
-    revisar(programa, _ruta_analizada, avisar_stderr);
-    migrar_avisos(texto, avisar_stderr);         /* lo que la 2.0 cambia */
+    parser_avisos(p, avisar);
+    revisar(programa, _ruta_analizada, avisar);
+    migrar_avisos(texto, avisar);         /* lo que la 2.0 cambia */
+    return programa;
+}
+
+void lsp_analizar(const char *texto) {
+    lsp_avisos(texto, _solo_sintaxis ? NULL : avisar_stderr);
     fflush(stderr);
 }
 
@@ -121,7 +129,8 @@ static int analizar_aparte(const char *texto, char *buf, size_t max) {
     HANDLE nulo = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
 
     char cmd[3 * MAX_PATH];
-    if (_ruta_analizada) snprintf(cmd, sizeof cmd, "\"%s\" comprobar \"%s\" \"%s\"", exe, tmp, _ruta_analizada);
+    if (_solo_sintaxis) snprintf(cmd, sizeof cmd, "\"%s\" comprobar --solo-sintaxis \"%s\"", exe, tmp);
+    else if (_ruta_analizada) snprintf(cmd, sizeof cmd, "\"%s\" comprobar \"%s\" \"%s\"", exe, tmp, _ruta_analizada);
     else snprintf(cmd, sizeof cmd, "\"%s\" comprobar \"%s\"", exe, tmp);
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
@@ -205,6 +214,20 @@ int lsp_comprobar_texto(const char *texto, int *linea, char *mensaje, size_t max
     quitar_retornos(buf);
     leer_error(buf, linea, mensaje, max);
     return 1;
+}
+
+int lsp_comprobar_sintaxis(const char *texto, int *linea, int *columna, int *ancho, char *mensaje, size_t max) {
+#ifdef _WIN32
+    _putenv_s("LINCE_COLUMNAS", "1");
+#else
+    setenv("LINCE_COLUMNAS", "1", 1);
+#endif
+    _solo_sintaxis = 1;
+    int mal = lsp_comprobar_texto(texto, linea, mensaje, max);
+    _solo_sintaxis = 0;
+    if (columna) *columna = mal ? _col_error : -1;
+    if (ancho) *ancho = mal ? _ancho_error : 0;
+    return mal;
 }
 
 /* "❌ Error en línea N:\n   mensaje..." → la línea y el mensaje en una sola línea */

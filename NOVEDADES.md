@@ -3,6 +3,24 @@
 Lo que trae cada versión de Lince. La CI publica cada versión en GitHub con el
 apartado que le toca de este archivo.
 
+## Sin publicar
+
+Para programar en Lince con una IA, y para instalar paquetes sabiendo qué hacen. Solo añade, salvo que
+`lince comprobar` ya no da por bueno un programa que no puede arrancar.
+
+- **`lince comprobar` mira también lo que se importa**: un archivo, un módulo o un paquete que no está,
+  o un error de sintaxis en un archivo importado, son errores y sale con 1. Antes decía «Sintaxis
+  correcta». El editor avisa de los `importar` de archivos y módulos que no existen.
+- **`lince comprobar --estricto`**: sale con 1 si hay avisos. **`--json`**: el resultado para otro programa.
+- **`lince guia`**: cómo se programa en Lince, en corto, y la especificación por temas y por funciones
+  (`lince guia juego.colision`), sin internet.
+- **`lince nuevo` deja un `AGENTS.md`** que explica a una IA cómo trabajar con el juego.
+- **Permisos de los paquetes**: `lince instalar` dice, antes de instalar, si el paquete ejecuta
+  programas, toca archivos o el entorno, enseña anuncios o hace compras, y en qué línea. Se apunta en
+  `lince.paquetes`. La pregunta sale ahora después de bajarlo, no antes.
+- **Arreglado (seguridad): un `lince.paquetes` de otra persona podía ejecutar órdenes** en el ordenador
+  al hacer `lince instalar`, con una dirección preparada para ello, o escribir fuera de `paquetes/`.
+
 ## 2.13.1
 
 Un arreglo de los niveles de altura, encontrado por Bichito.

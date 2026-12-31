@@ -2,7 +2,8 @@
 """Mete las bibliotecas escritas en Lince (src/lince/*.lince) en el ejecutable.
 
 Cada src/lince/NOMBRE.lince se convierte en src/biblioteca_NOMBRE.h, con el
-código en una cadena de C (BIBLIOTECA_NOMBRE). El .h generado va en el
+código en una cadena de C (BIBLIOTECA_NOMBRE). También lo que enseña
+'lince guia': src/guia/guia.md y ESPECIFICACION.md, en src/texto_*.h. El .h generado va en el
 repositorio para compilar sin Python; 'make bibliotecas-check' (en la CI)
 falla si alguien cambia un .lince y no lo regenera.
 
@@ -35,12 +36,22 @@ def generar(fuente):
             f"static const char {simbolo}[] =\n{cadena_c(texto)};\n\n#endif\n")
 
 
+def generar_texto(fuente, nombre):
+    """Un Markdown, para 'lince guia' (src/guia.c)"""
+    simbolo = "TEXTO_" + nombre.upper()
+    return (f"/* Generado por src/lince/incrustar.py a partir de {fuente.relative_to(SRC.parent).as_posix()}.\n"
+            f"   No lo edites: cambia el .md y ejecuta 'make bibliotecas'. */\n"
+            f"#ifndef LINCE_{simbolo}_H\n#define LINCE_{simbolo}_H\n\n"
+            f"static const char {simbolo}[] =\n{cadena_c(fuente.read_text(encoding='utf-8'))};\n\n#endif\n")
+
+
 def main():
     comprobar = "--comprobar" in sys.argv
     mal = []
-    for fuente in sorted(AQUI.glob("*.lince")):
-        destino = SRC / f"biblioteca_{fuente.stem}.h"
-        nuevo = generar(fuente)
+    generados = [(SRC / f"biblioteca_{f.stem}.h", generar(f)) for f in sorted(AQUI.glob("*.lince"))]
+    generados += [(SRC / f"texto_{n}.h", generar_texto(f, n)) for n, f in
+                  (("guia", SRC / "guia" / "guia.md"), ("especificacion", SRC.parent / "ESPECIFICACION.md"))]
+    for destino, nuevo in generados:
         actual = destino.read_text(encoding="utf-8") if destino.exists() else None
         if comprobar:
             if actual != nuevo:

@@ -16,6 +16,7 @@
 #include "revisor.h"
 #include "interprete.h"
 #include "modulos.h"
+#include "paquetes.h"
 
 /* ── Tipos que se conocen sin ejecutar ── */
 enum { T_DESC, T_NUM, T_TXT, T_LOG, T_LIS, T_DIC, T_NULO, T_FUN, T_OBJ };
@@ -494,9 +495,44 @@ static Tipo *ver_args(Nodo **args, int n, Ambito *a) {
 
 /* Declara de antemano lo que define un bloque: así una función puede usar
    otra que se escribe más abajo, como pasa al ejecutar */
+int revisor_import_roto(const char *nom, const char *desde, char *msg, size_t max) {
+    char ruta[1024];
+    if (!strncmp(nom, "paquete:", 8)) {
+        if (paquetes_resolver(nom + 8, ruta, sizeof ruta)) return 0;
+        snprintf(msg, max, "El paquete '%s' no está instalado: instálalo con «lince instalar <url>».", nom + 8);
+        return 1;
+    }
+    if (!strncmp(nom, "./", 2) || !strncmp(nom, "../", 3)) {
+        if (interprete_resolver_import(desde, nom, ruta, sizeof ruta)) return 0;
+        size_t l = strlen(nom);
+        if (l > 6 && !strcmp(nom + l - 6, ".lince"))
+            snprintf(msg, max, "No se encuentra '%s.lince': en 'importar' el nombre va sin '.lince' (\"%.*s\").", nom, (int)(l - 6), nom);
+        else snprintf(msg, max, "No se encuentra '%s.lince'.", nom);
+        return 1;
+    }
+    Nombres mods = {0};
+    for (int i = 0; modulo_estandar(i); i++) meter(&mods, modulo_estandar(i));
+    int roto = !tiene(&mods, nom);
+    if (roto) {
+        size_t l = strlen(nom);
+        if (l > 6 && !strcmp(nom + l - 6, ".lince"))
+            snprintf(msg, max, "No hay ningún módulo '%s'. Un archivo tuyo se importa con './' y sin '.lince': \"./%.*s\".", nom, (int)(l - 6), nom);
+        else snprintf(msg, max, "No hay ningún módulo '%s'.%s", nom, sugerencia(nom, NULL, &mods));
+    }
+    vaciar(&mods);
+    return roto;
+}
+
+static int _callar_imports;
+void revisor_callar_imports(int si) { _callar_imports = si; }
+
 static void preparar_import(Nodo *s, Ambito *a) {
     const char *nom = s->importar.nombre, *alias = s->importar.alias;
     int de_archivo = !strncmp(nom, "./", 2) || !strncmp(nom, "../", 3) || !strncmp(nom, "paquete:", 8);
+    /* Un paquete se busca junto al programa principal, que el editor no conoce: de esos no avisa */
+    char roto[700];
+    if (!_callar_imports && _ruta && strncmp(nom, "paquete:", 8) != 0 && revisor_import_roto(nom, _ruta, roto, sizeof roto))
+        avisar(s->linea, "%s", roto);
     if (!de_archivo) {
         Simbolo *m = declarar(a, alias ? alias : nom, S_MODULO, s->linea);
         m->miembros = miembros_de_modulo(nom);
@@ -1015,103 +1051,124 @@ static Tipo ver(Nodo *n, Ambito *a) {
     }
 }
 
-/* ── Antes de recorrer: las clases, las interfaces y los campos que se crean
-   con 'x.campo = ...' en cualquier sitio ── */
-static void apuntar_todo(Nodo *n, int hondo);
+/* ── Recorrer el árbol entero: 'visita' ve cada nodo, antes que sus hijos ── */
+static void (*_visita)(Nodo *, void *);
+static void  *_visita_ctx;
+static int    _demasiado_hondo;
+static void bajar(Nodo *n, int hondo);
 
-static void apuntar_lista(Nodo **v, int k, int hondo) {
-    for (int i = 0; v && i < k; i++) apuntar_todo(v[i], hondo);
+static void bajar_lista(Nodo **v, int k, int hondo) {
+    for (int i = 0; v && i < k; i++) bajar(v[i], hondo);
 }
 
-static void apuntar_params(Parametro *ps, int np, int hondo) {
-    for (int i = 0; i < np; i++) apuntar_todo(ps[i].valor_defecto, hondo);
+static void bajar_params(Parametro *ps, int np, int hondo) {
+    for (int i = 0; i < np; i++) bajar(ps[i].valor_defecto, hondo);
 }
 
-static void apuntar_todo(Nodo *n, int hondo) {
-    if (!n || hondo > 400) return;
+static void bajar(Nodo *n, int hondo) {
+    if (!n) return;
+    if (hondo > 2000) { _demasiado_hondo = 1; return; }
+    _visita(n, _visita_ctx);
     hondo++;
     switch (n->tipo) {
         case NODO_CLASE:
-            apuntar_nodo(&_clases, &_nclases, n);
-            apuntar_lista(n->clase.campos, n->clase.num_campos, hondo);
-            apuntar_lista(n->clase.metodos, n->clase.num_metodos, hondo);
+            bajar_lista(n->clase.campos, n->clase.num_campos, hondo);
+            bajar_lista(n->clase.metodos, n->clase.num_metodos, hondo);
             break;
         case NODO_INTERFAZ:
-            apuntar_nodo(&_ifaces, &_nifaces, n);
-            if (n->interfaz.funciones) apuntar_lista(n->interfaz.funciones, n->interfaz.num_metodos, hondo);
+            if (n->interfaz.funciones) bajar_lista(n->interfaz.funciones, n->interfaz.num_metodos, hondo);
+            break;
+        case NODO_ENUMERACION:
+            if (n->enumeracion.expresiones) bajar_lista(n->enumeracion.expresiones, n->enumeracion.num_valores, hondo);
             break;
         case NODO_ASIGNACION_CAMPO:
-            if (!n->asignacion_campo.op[0])        /* 'x.c += 1' no crea 'c': lo lee */
-                meter(&_asignados, n->asignacion_campo.campo);
-            apuntar_todo(n->asignacion_campo.objeto, hondo);
-            apuntar_todo(n->asignacion_campo.valor, hondo);
+            bajar(n->asignacion_campo.objeto, hondo);
+            bajar(n->asignacion_campo.valor, hondo);
             break;
-        case NODO_PLANTILLA: case NODO_LISTA: apuntar_lista(n->lista.elementos, n->lista.cantidad, hondo); break;
-        case NODO_BINARIO: apuntar_todo(n->binario.izquierda, hondo); apuntar_todo(n->binario.derecha, hondo); break;
-        case NODO_UNARIO: apuntar_todo(n->unario.operando, hondo); break;
-        case NODO_DECLARACION: apuntar_todo(n->declaracion.valor, hondo); break;
-        case NODO_DESESTRUCTURAR: apuntar_todo(n->desestructurar.valor, hondo); break;
-        case NODO_ASIGNACION: apuntar_todo(n->asignacion.valor, hondo); break;
-        case NODO_ESCRIBIR: apuntar_todo(n->escribir, hondo); break;
-        case NODO_BLOQUE: apuntar_lista(n->bloque.sentencias, n->bloque.cantidad, hondo); break;
+        case NODO_PLANTILLA: case NODO_LISTA: bajar_lista(n->lista.elementos, n->lista.cantidad, hondo); break;
+        case NODO_BINARIO: bajar(n->binario.izquierda, hondo); bajar(n->binario.derecha, hondo); break;
+        case NODO_UNARIO: bajar(n->unario.operando, hondo); break;
+        case NODO_DECLARACION: bajar(n->declaracion.valor, hondo); break;
+        case NODO_DESESTRUCTURAR: bajar(n->desestructurar.valor, hondo); break;
+        case NODO_ASIGNACION: bajar(n->asignacion.valor, hondo); break;
+        case NODO_ESCRIBIR: bajar(n->escribir, hondo); break;
+        case NODO_BLOQUE: bajar_lista(n->bloque.sentencias, n->bloque.cantidad, hondo); break;
         case NODO_SI: case NODO_SI_EXPR:
-            apuntar_todo(n->si.condicion, hondo); apuntar_todo(n->si.entonces, hondo);
-            apuntar_lista(n->si.condiciones_sino_si, n->si.cantidad_sino_si, hondo);
-            apuntar_lista(n->si.bloques_sino_si, n->si.cantidad_sino_si, hondo);
-            apuntar_todo(n->si.sino, hondo);
+            bajar(n->si.condicion, hondo); bajar(n->si.entonces, hondo);
+            bajar_lista(n->si.condiciones_sino_si, n->si.cantidad_sino_si, hondo);
+            bajar_lista(n->si.bloques_sino_si, n->si.cantidad_sino_si, hondo);
+            bajar(n->si.sino, hondo);
             break;
-        case NODO_MIENTRAS: apuntar_todo(n->mientras.condicion, hondo); apuntar_todo(n->mientras.cuerpo, hondo); break;
-        case NODO_HACER: apuntar_todo(n->hacer.cuerpo, hondo); apuntar_todo(n->hacer.condicion, hondo); break;
+        case NODO_MIENTRAS: bajar(n->mientras.condicion, hondo); bajar(n->mientras.cuerpo, hondo); break;
+        case NODO_HACER: bajar(n->hacer.cuerpo, hondo); bajar(n->hacer.condicion, hondo); break;
         case NODO_PARA:
-            apuntar_todo(n->para.val_inicio, hondo); apuntar_todo(n->para.condicion, hondo);
-            apuntar_todo(n->para.paso, hondo); apuntar_todo(n->para.cuerpo, hondo);
+            bajar(n->para.val_inicio, hondo); bajar(n->para.condicion, hondo);
+            bajar(n->para.paso, hondo); bajar(n->para.cuerpo, hondo);
             break;
-        case NODO_PARA_CADA: apuntar_todo(n->para_cada.coleccion, hondo); apuntar_todo(n->para_cada.cuerpo, hondo); break;
+        case NODO_PARA_CADA: bajar(n->para_cada.coleccion, hondo); bajar(n->para_cada.cuerpo, hondo); break;
         case NODO_FUNCION:
-            apuntar_params(n->funcion.parametros, n->funcion.num_parametros, hondo);
-            apuntar_todo(n->funcion.cuerpo, hondo);
+            bajar_params(n->funcion.parametros, n->funcion.num_parametros, hondo);
+            bajar(n->funcion.cuerpo, hondo);
             break;
         case NODO_GENERADOR:
-            apuntar_params(n->generador.parametros, n->generador.num_parametros, hondo);
-            apuntar_todo(n->generador.cuerpo, hondo);
+            bajar_params(n->generador.parametros, n->generador.num_parametros, hondo);
+            bajar(n->generador.cuerpo, hondo);
             break;
         case NODO_LAMBDA:
-            apuntar_params(n->lambda.parametros, n->lambda.num_parametros, hondo);
-            apuntar_todo(n->lambda.cuerpo, hondo);
+            bajar_params(n->lambda.parametros, n->lambda.num_parametros, hondo);
+            bajar(n->lambda.cuerpo, hondo);
             break;
         case NODO_LLAMADA:
-            apuntar_todo(n->llamada.funcion, hondo);
-            apuntar_lista(n->llamada.argumentos, n->llamada.num_argumentos, hondo);
+            bajar(n->llamada.funcion, hondo);
+            bajar_lista(n->llamada.argumentos, n->llamada.num_argumentos, hondo);
             break;
-        case NODO_DEVOLVER: apuntar_todo(n->devolver, hondo); break;
-        case NODO_DICCIONARIO: apuntar_lista(n->diccionario.valores, n->diccionario.cantidad, hondo); break;
-        case NODO_INDICE: apuntar_todo(n->acceso_indice.objeto, hondo); apuntar_todo(n->acceso_indice.indice, hondo); break;
+        case NODO_DEVOLVER: bajar(n->devolver, hondo); break;
+        case NODO_DICCIONARIO: bajar_lista(n->diccionario.valores, n->diccionario.cantidad, hondo); break;
+        case NODO_INDICE: bajar(n->acceso_indice.objeto, hondo); bajar(n->acceso_indice.indice, hondo); break;
         case NODO_METODO:
-            apuntar_todo(n->metodo.objeto, hondo);
-            apuntar_lista(n->metodo.argumentos, n->metodo.num_argumentos, hondo);
+            bajar(n->metodo.objeto, hondo);
+            bajar_lista(n->metodo.argumentos, n->metodo.num_argumentos, hondo);
             break;
-        case NODO_ACCESO: apuntar_todo(n->acceso.objeto, hondo); break;
-        case NODO_INSTANCIA: apuntar_lista(n->instancia.argumentos, n->instancia.num_argumentos, hondo); break;
+        case NODO_ACCESO: bajar(n->acceso.objeto, hondo); break;
+        case NODO_INSTANCIA: bajar_lista(n->instancia.argumentos, n->instancia.num_argumentos, hondo); break;
         case NODO_ASIGNACION_INDICE:
-            apuntar_todo(n->asignacion_indice.objeto, hondo); apuntar_todo(n->asignacion_indice.indice, hondo);
-            apuntar_todo(n->asignacion_indice.valor, hondo);
+            bajar(n->asignacion_indice.objeto, hondo); bajar(n->asignacion_indice.indice, hondo);
+            bajar(n->asignacion_indice.valor, hondo);
             break;
-        case NODO_PADRE: apuntar_lista(n->padre.argumentos, n->padre.num_argumentos, hondo); break;
+        case NODO_PADRE: bajar_lista(n->padre.argumentos, n->padre.num_argumentos, hondo); break;
         case NODO_INTENTAR:
-            apuntar_todo(n->intentar.cuerpo, hondo);
-            apuntar_lista(n->intentar.cuerpos_captura, n->intentar.num_capturas, hondo);
-            apuntar_todo(n->intentar.finalmente, hondo);
+            bajar(n->intentar.cuerpo, hondo);
+            bajar_lista(n->intentar.cuerpos_captura, n->intentar.num_capturas, hondo);
+            bajar(n->intentar.finalmente, hondo);
             break;
-        case NODO_LANZAR: apuntar_todo(n->lanzar, hondo); break;
-        case NODO_PRODUCIR: apuntar_todo(n->producir, hondo); break;
+        case NODO_LANZAR: bajar(n->lanzar, hondo); break;
+        case NODO_PRODUCIR: bajar(n->producir, hondo); break;
         case NODO_ELEGIR:
-            apuntar_todo(n->elegir.sujeto, hondo);
-            apuntar_lista(n->elegir.valores, n->elegir.num_casos, hondo);
-            apuntar_lista(n->elegir.cuerpos, n->elegir.num_casos, hondo);
-            apuntar_todo(n->elegir.otro, hondo);
+            bajar(n->elegir.sujeto, hondo);
+            bajar_lista(n->elegir.valores, n->elegir.num_casos, hondo);
+            bajar_lista(n->elegir.cuerpos, n->elegir.num_casos, hondo);
+            bajar(n->elegir.otro, hondo);
             break;
         default: break;
     }
+}
+
+int revisor_recorrer(Nodo *programa, void (*visita)(Nodo *n, void *ctx), void *ctx) {
+    _visita = visita;
+    _visita_ctx = ctx;
+    _demasiado_hondo = 0;
+    bajar(programa, 0);
+    return !_demasiado_hondo;
+}
+
+/* ── Antes de revisar: las clases, las interfaces y los campos que se crean
+   con 'x.campo = ...' en cualquier sitio ── */
+static void apuntar(Nodo *n, void *ctx) {
+    (void)ctx;
+    if (n->tipo == NODO_CLASE) apuntar_nodo(&_clases, &_nclases, n);
+    else if (n->tipo == NODO_INTERFAZ) apuntar_nodo(&_ifaces, &_nifaces, n);
+    else if (n->tipo == NODO_ASIGNACION_CAMPO && !n->asignacion_campo.op[0])   /* 'x.c += 1' no crea 'c': lo lee */
+        meter(&_asignados, n->asignacion_campo.campo);
 }
 
 void revisar(Nodo *programa, const char *ruta, void (*avisar_fn)(int linea, const char *mensaje)) {
@@ -1121,7 +1178,7 @@ void revisar(Nodo *programa, const char *ruta, void (*avisar_fn)(int linea, cons
     _incompleto = 0;
     _fn = _clase = NULL;
     _prof = 0;
-    apuntar_todo(programa, 0);
+    revisor_recorrer(programa, apuntar, NULL);
 
     /* Lo que trae Lince sin importar nada: escribir, rango, a_texto... */
     Ambito *base = ambito_nuevo(NULL, 0);
