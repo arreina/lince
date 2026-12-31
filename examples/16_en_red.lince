@@ -1,0 +1,132 @@
+# 🐆 En red — hasta cuatro jugadores, cada uno en su aparato, en la misma wifi.
+# Uno pulsa C (crear) y los demás U (unirse). Gana quien más monedas coja.
+#
+# Quien crea la partida manda: los demás solo le dicen qué teclas pulsan, y él
+# mueve a todos, reparte las monedas y cuenta a los demás cómo está todo, 20 veces
+# por segundo. Así todos ven lo mismo y nadie puede hacer trampas.
+importar "juego"
+importar "red"
+importar "matematica"
+
+fijo PUERTO = 45454
+fijo JUEGO = {"juego": "monedas 1"}          # solo se juntan los que tienen el mismo juego y versión
+fijo COLORES = ["#ff7060", "#60b0ff", "#70e070", "#ffd050"]
+
+sea gente = {}          # {número: {"x", "y", "puntos", "dx", "dy"}}: lo lleva quien creó la partida
+sea moneda = [240, 135]
+sea aviso = ""
+sea reloj = 0.0
+sea ultimo = nulo
+
+funcion entra(numero id): nulo { gente[id] = {"x": 60 + id * 80, "y": 200, "puntos": 0, "dx": 0, "dy": 0} }
+
+funcion crear(): nulo {
+    intentar {
+        red.crear(PUERTO, {"maximo": 4, "juego": JUEGO["juego"]})
+        gente = {}
+        entra(1)
+        aviso = ""
+    } capturar (ErrorJuego e) { aviso = e.mensaje }
+}
+
+funcion unirse(): nulo {
+    sea salas = red.buscar(PUERTO, JUEGO)
+    si salas.longitud() == 0 { aviso = "No veo ninguna partida en esta red" devolver nulo }
+    gente = {}
+    red.unirse(salas[0]["direccion"], PUERTO, JUEGO)
+}
+
+# Lo que ha llegado desde el fotograma anterior
+funcion escuchar(): nulo {
+    sea s = red.recibir()
+    mientras s != nulo {
+        si s["tipo"] == "fin" { aviso = s["motivo"] gente = {} }
+        si red.estado() == "anfitrion" {
+            si s["tipo"] == "entra" { entra(s["de"]) }
+            si s["tipo"] == "sale" { gente.eliminar(s["de"]) }
+            si s["tipo"] == "mensaje" y s["datos"] es lista y s["datos"].longitud() == 2 y gente.contiene(s["de"]) {
+                # lo que llega de fuera se comprueba: aquí, que cada dirección sea un número de -1 a 1
+                sea d = s["datos"]
+                si d[0] es numero y d[1] es numero {
+                    gente[s["de"]]["dx"] = matematica.limitar(d[0], -1, 1)
+                    gente[s["de"]]["dy"] = matematica.limitar(d[1], -1, 1)
+                }
+            }
+        } sino si s["tipo"] == "mensaje" y s["de"] == 1 {
+            # en JSON las claves son textos: "1", "2"...
+            gente = s["datos"]["gente"]
+            moneda = s["datos"]["moneda"]
+        }
+        s = red.recibir()
+    }
+}
+
+funcion jugar(): nulo {
+    sea dx = juego.direccion("izquierda", "derecha")
+    sea dy = juego.direccion("arriba", "abajo")
+    si red.estado() == "conectado" {
+        si ultimo != [dx, dy] { red.enviar([dx, dy], 1) ultimo = [dx, dy] }    # solo cuando cambia
+        devolver nulo
+    }
+    si no gente.contiene(1) { devolver nulo }
+    gente[1]["dx"] = dx
+    gente[1]["dy"] = dy
+    para cada cualquiera id en gente {
+        sea j = gente[id]
+        j["x"] = matematica.limitar(j["x"] + j["dx"] * 170 * juego.dt(), 12, 468)
+        j["y"] = matematica.limitar(j["y"] + j["dy"] * 170 * juego.dt(), 12, 258)
+        si juego.distancia(j, {"x": moneda[0], "y": moneda[1]}) < 20 {
+            j["puntos"] = j["puntos"] + 1
+            moneda = [matematica.aleatorio(20, 460), matematica.aleatorio(40, 250)]
+            juego.efecto("moneda")
+        }
+    }
+    reloj = reloj - juego.dt()
+    si reloj <= 0 {
+        reloj = 0.05
+        red.enviar({"gente": gente, "moneda": moneda})
+    }
+}
+
+funcion dibujar(): nulo {
+    juego.limpiar([26, 30, 52])
+    sea estado = red.estado()
+    si estado == "desconectado" {
+        juego.texto("EN RED", 240, 40, {"escala": 7, "alinear": "centro"})
+        juego.texto("C: CREAR UNA PARTIDA", 240, 130, {"escala": 2, "alinear": "centro"})
+        juego.texto("U: UNIRSE A LA DE ESTA RED", 240, 155, {"escala": 2, "alinear": "centro"})
+        juego.texto(aviso, 240, 215, {"alinear": "centro", "color": "#ff9080"})
+        devolver nulo
+    }
+    si estado == "conectando" { juego.texto("CONECTANDO...", 240, 120, {"escala": 3, "alinear": "centro"}) devolver nulo }
+    juego.circulo(moneda[0], moneda[1], 8, "#ffe060")
+    sea i = 0
+    para cada cualquiera id en gente {
+        sea j = gente[id]
+        sea color = COLORES[(a_numero(id) - 1) % 4]
+        juego.rectangulo(j["x"] - 11, j["y"] - 11, 22, 22, color)
+        si a_numero(id) == red.yo() { juego.contorno(j["x"] - 14, j["y"] - 14, 28, 28, "#ffffff") }
+        juego.texto("J{id}: {j["puntos"]}", 10 + i * 90, 8, {"escala": 2, "color": color})
+        i++
+    }
+    si estado == "anfitrion" { juego.texto("TU DIRECCION: {red.direccion()}", 10, 255) }
+}
+
+juego.abrir("En red", 480, 270, {"escala": 2})
+juego.definir_accion("izquierda", ["izquierda", "a", "mando:izquierda"])
+juego.definir_accion("derecha", ["derecha", "d", "mando:derecha"])
+juego.definir_accion("arriba", ["arriba", "w", "mando:arriba"])
+juego.definir_accion("abajo", ["abajo", "s", "mando:abajo"])
+mientras juego.abierto() {
+    si juego.tecla_pulsada("escape") { juego.salir() }
+    si red.estado() == "desconectado" {
+        red.buscar(PUERTO, JUEGO)                # va preguntando, para saberlo al pulsar U
+        si juego.tecla_pulsada("c") { crear() }
+        si juego.tecla_pulsada("u") { unirse() }
+    }
+    escuchar()
+    jugar()
+    dibujar()
+    juego.presentar()
+}
+red.cerrar()

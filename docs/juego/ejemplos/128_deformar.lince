@@ -1,0 +1,21 @@
+# @seccion: Dibujar
+# @titulo: Un filtro propio
+# @nota: `juego.deformar(funcion)` llama a tu función en una rejilla de puntos de la pantalla (`"columnas"` × `"filas"`, 24 × 16). Recibe el punto y el tiempo, y devuelve `[dx, dy]`: cuánto se mueve la imagen ahí. Con un color al final, `[dx, dy, [r, g, b]]`, además la tiñe.
+# @fotogramas: 40
+importar "juego"
+importar "matematica"
+
+juego.abrir("Un filtro propio", 480, 270)
+funcion bandera(numero x, numero y, numero t): lista {
+    sea ola = matematica.seno(x / 60 - t * 4)
+    sea luz = 200 + ola * 55
+    devolver [0, ola * 14, [luz, luz, luz]]
+}
+mientras juego.abierto() {
+    juego.limpiar([90, 160, 220])
+    juego.rectangulo(60, 50, 360, 56, "#d03030")
+    juego.rectangulo(60, 106, 360, 56, "#f0f0f0")
+    juego.rectangulo(60, 162, 360, 56, "#3060c0")
+    juego.deformar(bandera)
+    juego.presentar()
+}

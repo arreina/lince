@@ -2,7 +2,7 @@
  * 🐆 Lince — permisos.h
  * Qué puede tocar un paquete fuera del juego, mirando su código sin ejecutarlo:
  * lanzar programas, leer y escribir archivos, las variables de entorno, los
- * anuncios y las compras. 'lince instalar' lo dice antes de instalarlo y lo
+ * anuncios, las compras y la red. 'lince instalar' lo dice antes de instalarlo y lo
  * apunta en lince.paquetes.
  *
  * Es para decidir con conocimiento, no una jaula: al ejecutarse, un paquete
@@ -18,11 +18,13 @@
 #define PERMISO_ENTORNO   4
 #define PERMISO_ANUNCIOS  8
 #define PERMISO_COMPRAS   16
-#define PERMISO_TODOS     31
+#define PERMISO_RED       32
+#define PERMISO_TODOS     63
+#define PERMISOS          6
 
 typedef struct {
     int  permisos;            /* PERMISO_* */
-    char porque[5][160];      /* de cada uno: dónde se ve ("línea 4: sistema.ejecutar") */
+    char porque[PERMISOS][160];      /* de cada uno: dónde se ve ("línea 4: sistema.ejecutar") */
     char otros[8][128];       /* lo que importa de fuera: "paquete:x", "./x" */
     int  notros;
 } Permisos;

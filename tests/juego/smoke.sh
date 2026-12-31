@@ -1054,4 +1054,59 @@ for bien, nombre in casos:
     mal += not bien
 sys.exit(1 if mal else 0)
 PY2
-[ "$fallos" -eq 0 ] && echo "✅ Juego: todo correcto" || { cat salida.txt salida2.txt salida3.txt salida4.txt errores4.txt salida5.txt salida6.txt salida7.txt salida8.txt salida9.txt salida10.txt salida11.txt salida12.txt salida13.txt salida14.txt salida15.txt salida16.txt salida17.txt salida18.txt salida19.txt salida20.txt salida21.txt salida22.txt salida23.txt salida24.txt salida25.txt salida26.txt salida27.txt salida28.txt salida29.txt salida30.txt salida31.txt salida32.txt salida33.txt salida34.txt salida35.txt salida36.txt salida37.txt salida38.txt salida39.txt salida40.txt salida41.txt salida42.txt salida43.txt salida44.txt salida45.txt salida47.txt salida5b.txt; exit 1; }
+# ── 2.14: sombras de las paredes, filtros de imagen y huesos ──
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 60 "$LINCE" "$DIR/prueba41.lince" > salida48.txt 2>&1
+[ $? -eq 0 ] && ok "la prueba de la 2.14 termina bien" || mal "la prueba de la 2.14 falló"
+while IFS= read -r l; do
+    grep -qxF "$l" salida48.txt && ok "2.14: $l" || mal "falta la línea: $l"
+done <<'LINEAS'
+error: luz(): "muros" es un mapa o una lista de muros: [[x, y, ancho, alto], ...]
+error: luz(): "borde" no es negativo
+filtros: bien
+error: filtro("lente") necesita "x" e "y": el centro, en el mundo
+error: filtro("ondas"): "fuerza" es un número de 0 a 200
+error: filtro(): "zona" es [x, y, ancho, alto], en la pantalla
+error: deformar(): la función devuelve [dx, dy] o [dx, dy, color]
+error: mío
+mano quieta: [100, 80, 0]
+doblado: [120, 60, 0] verdadero
+en espejo: [80, 60, 0]
+doble y dentro: [140, 60, 0]
+giro propio: 45
+reposo: [100, 60, 0]
+error: huesos.animar(): no hay ninguna animación 'volar'; hay doblar, saltar
+error: huesos.punto(): no hay ningún hueso 'pie'; hay brazo, mano
+error: huesos.crear(): hay huesos que son padres unos de otros
+error: huesos.crear(): el padre de "a", 'z', no es un hueso
+error: huesos.crear(): en el hueso "a", no conozco 'largo' (hay padre, x, y, angulo)
+LINEAS
+python3 - <<'PY3' || fallos=$((fallos+1))
+import struct, sys
+def abre(nombre):
+    d = open(nombre + ".bmp", "rb").read()
+    off = struct.unpack_from("<I", d, 10)[0]; w, h = struct.unpack_from("<ii", d, 18); B = struct.unpack_from("<H", d, 28)[0] // 8
+    fila = (w * B + 3) & ~3
+    def px(x, y):
+        i = off + ((abs(h) - 1 - y) if h > 0 else y) * fila + x * B
+        return (d[i + 2], d[i + 1], d[i])
+    return px
+ROJO, AZUL, NEGRO = (200, 0, 0), (0, 0, 200), (0, 0, 0)
+casos = []
+sin = abre("luz_sin")
+casos.append((min(sin(100, 60)) > 60 and min(sin(100, 10)) > 40, "sin muros, la luz llega detrás"))
+for n in ("mapa", "caja", "puntos", "cuerpo"):
+    p = abre("luz_" + n)
+    casos.append((min(p(30, 60)) > 180 and p(100, 60) == NEGRO and p(60, 60) == NEGRO, "sombra con un muro de tipo: " + n))
+casos.append((abre("luz_cuerpo")(120, 8) == NEGRO, "una pared de dos puntos también da sombra"))
+p = abre("f_pixelar"); casos.append((p(98, 30) == ROJO and p(119, 90) != AZUL, "pixelar, solo en su zona"))
+p = abre("f_mia"); casos.append((p(120, 50) == ROJO and p(160, 50) == AZUL, "deformar mueve la imagen"))
+p = abre("f_tinte"); casos.append((p(20, 50) == NEGRO and p(70, 50) == ROJO, "deformar tiñe, solo en su zona"))
+p = abre("f_desenfocar"); casos.append((p(98, 60)[2] > 30 and p(20, 60) == ROJO, "desenfocar mezcla los bordes"))
+p = abre("f_separar"); casos.append((p(95, 60) != ROJO and p(85, 60) == ROJO and p(2, 60) == ROJO, "separar_colores"))
+p = abre("f_vineta"); casos.append((p(0, 119)[0] < 40 and p(60, 60) == ROJO and any(p(x, y) == (255, 255, 255) for x in range(20) for y in range(12)),
+                                    "viñeta: oscurece las esquinas, no lo que se dibuja después"))
+p = abre("huesos"); casos.append((p(110, 60) == (0, 255, 0) and p(120, 70) == (0, 255, 0) and p(100, 90) == NEGRO, "las piezas van con sus huesos"))
+for bien, nombre in casos: print("  ✅ 2.14, píxel:" if bien else "  ❌ 2.14, píxel:", nombre)
+sys.exit(0 if all(b for b, _ in casos) else 1)
+PY3
+[ "$fallos" -eq 0 ] && echo "✅ Juego: todo correcto" || { cat salida.txt salida2.txt salida3.txt salida4.txt errores4.txt salida5.txt salida6.txt salida7.txt salida8.txt salida9.txt salida10.txt salida11.txt salida12.txt salida13.txt salida14.txt salida15.txt salida16.txt salida17.txt salida18.txt salida19.txt salida20.txt salida21.txt salida22.txt salida23.txt salida24.txt salida25.txt salida26.txt salida27.txt salida28.txt salida29.txt salida30.txt salida31.txt salida32.txt salida33.txt salida34.txt salida35.txt salida36.txt salida37.txt salida38.txt salida39.txt salida40.txt salida41.txt salida42.txt salida43.txt salida44.txt salida45.txt salida47.txt salida48.txt salida5b.txt; exit 1; }

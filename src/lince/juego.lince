@@ -15,6 +15,7 @@ importar "matematica"
 importar "texto"
 importar "sistema"
 importar "archivos"
+importar "json"
 
 # ── Comprobaciones con el mismo mensaje en todas las funciones ──
 
@@ -4483,4 +4484,282 @@ funcion mapa_dibujar_objeto(cualquiera m, cualquiera objeto, cualquiera opciones
         o = con
     }
     juego.mapa.dibujar_tile(m, objeto["tile"], objeto["base"][0], objeto["base"][1], o)
+}
+
+# ── Huesos ──
+# Un personaje hecho de piezas (cabeza, brazos, piernas...) que cuelgan de un
+# esqueleto: al girar un hueso, gira todo lo que cuelga de él. Los datos son un
+# diccionario normal, que puede venir de un .json:
+#   "huesos":      {nombre: {"padre", "x", "y", "angulo"}}: dónde empieza cada uno,
+#                  medido desde el de su padre (sin padre, desde los pies)
+#   "piezas":      [{"hueso", "imagen", "x", "y", "angulo", "escala", "cuadro", "fila"}]:
+#                  las imágenes, en el orden en que se dibujan; x, y es el centro
+#   "animaciones": {nombre: {"segundos", "repetir", "curva", "claves": {hueso:
+#                  [[segundo, ángulo[, x, y]], ...]}}}: lo que se suma a la postura
+
+fijo _HUESO = ["padre", "x", "y", "angulo"]
+fijo _PIEZA = ["hueso", "imagen", "x", "y", "angulo", "escala", "cuadro", "fila"]
+fijo _ANIM_HUESOS = ["segundos", "repetir", "curva", "claves"]
+fijo _DIBUJAR_HUESOS = ["escala", "espejo", "angulo", "alfa", "color", "blanco", "mezcla", "capa"]
+
+funcion _huesos_claves(cualquiera d, lista validas, texto donde): diccionario {
+    si no (d es diccionario) { lanzar ErrorTipo("huesos.crear(): {donde} va con un diccionario") }
+    para cada texto c en d {
+        si no validas.contiene(c) { lanzar ErrorArgumento("huesos.crear(): en {donde}, no conozco '{c}' (hay {texto.unir(validas, ", ")})") }
+        si c != "padre" y c != "hueso" y c != "imagen" y c != "repetir" y c != "curva" y c != "claves" y no (d[c] es numero) {
+            lanzar ErrorTipo("huesos.crear(): en {donde}, '{c}' es un número")
+        }
+    }
+    devolver d
+}
+
+funcion _huesos_copia(diccionario d): diccionario {
+    sea r = {}
+    para cada texto c en d { r[c] = d[c] }
+    devolver r
+}
+
+# Los huesos con cada padre antes que sus hijos
+funcion _huesos_orden(diccionario huesos): lista {
+    sea orden = []
+    mientras orden.longitud() < huesos.longitud() {
+        sea antes = orden.longitud()
+        para cada texto h en huesos {
+            si no orden.contiene(h) {
+                sea p = _de(huesos[h], "padre", nulo)
+                si p == nulo o orden.contiene(p) { orden.agregar(h) }
+                sino si no huesos.contiene(p) { lanzar ErrorArgumento("huesos.crear(): el padre de \"{h}\", '{p}', no es un hueso") }
+            }
+        }
+        si orden.longitud() == antes { lanzar ErrorArgumento("huesos.crear(): hay huesos que son padres unos de otros") }
+    }
+    devolver orden
+}
+
+# esqueleto(datos o ruta de un .json): listo para animar y dibujar. Con una ruta,
+# las imágenes de las piezas son rutas desde la carpeta del juego.
+funcion esqueleto(cualquiera datos): diccionario {
+    si datos es texto {
+        sea ruta = datos
+        intentar { datos = json.parsear(archivos.leer(ruta)) } capturar (error e) {
+            lanzar ErrorArgumento("huesos.crear(): no pude leer '{ruta}': {e.mensaje}")
+        }
+    }
+    si no (datos es diccionario) o no (_de(datos, "huesos", nulo) es diccionario) o datos["huesos"].longitud() == 0 {
+        lanzar ErrorTipo("huesos.crear() espera \{\"huesos\": \{...}, \"piezas\": [...], \"animaciones\": \{...}} o la ruta de un .json")
+    }
+    sea huesos = datos["huesos"]
+    para cada texto h en huesos { _huesos_claves(huesos[h], _HUESO, "el hueso \"{h}\"") }
+    sea piezas = []
+    para cada cualquiera p en _de(datos, "piezas", []) {
+        sea copia = _huesos_copia(_huesos_claves(p, _PIEZA, "una pieza"))
+        si no huesos.contiene(_de(copia, "hueso", "")) { lanzar ErrorArgumento("huesos.crear(): una pieza va en un hueso que no está: '{_de(copia, "hueso", nulo)}'") }
+        si no copia.contiene("imagen") { lanzar ErrorArgumento("huesos.crear(): a la pieza de \"{copia["hueso"]}\" le falta su \"imagen\"") }
+        si copia["imagen"] es texto { copia["imagen"] = juego.imagen(copia["imagen"]) }
+        piezas.agregar(copia)
+    }
+    sea animaciones = _de(datos, "animaciones", {})
+    para cada texto a en animaciones {
+        sea cfg = _huesos_claves(animaciones[a], _ANIM_HUESOS, "la animación \"{a}\"")
+        si _de(cfg, "segundos", 0) <= 0 { lanzar ErrorArgumento("huesos.crear(): a la animación \"{a}\" le faltan sus \"segundos\"") }
+        si cfg.contiene("curva") { _nombre_curva(cfg["curva"], "huesos.crear") }
+        sea claves = _de(cfg, "claves", {})
+        para cada texto h en claves {
+            si no huesos.contiene(h) { lanzar ErrorArgumento("huesos.crear(): la animación \"{a}\" mueve un hueso que no está: '{h}'") }
+            sea antes = -1
+            para cada cualquiera k en claves[h] {
+                si no (k es lista) o (k.longitud() != 2 y k.longitud() != 4) {
+                    lanzar ErrorTipo("huesos.crear(): en \"{a}\", cada clave de \"{h}\" es [segundo, ángulo] o [segundo, ángulo, x, y]")
+                }
+                si k[0] < antes { lanzar ErrorArgumento("huesos.crear(): en \"{a}\", las claves de \"{h}\" van por orden de tiempo") }
+                antes = k[0]
+            }
+            si antes < 0 { lanzar ErrorArgumento("huesos.crear(): en \"{a}\", \"{h}\" no tiene claves") }
+        }
+    }
+    devolver {"esqueleto": verdadero, "huesos": huesos, "orden": _huesos_orden(huesos), "piezas": piezas, "animaciones": animaciones,
+        "actual": nulo, "desde": 0, "antes": nulo, "mezcla": 0, "giros": {}}
+}
+
+funcion _es_esqueleto(cualquiera e, texto fn): diccionario {
+    si no (e es diccionario) o no e.contiene("esqueleto") { lanzar ErrorTipo("huesos.{fn}() espera un esqueleto de juego.huesos.crear()") }
+    devolver e
+}
+
+# animar_esqueleto(esqueleto, nombre[, mezcla]): pone esa animación; si ya estaba,
+# sigue por donde iba. 'mezcla' son los segundos que tarda en pasar de la postura
+# que tenía a la nueva (0.12), y con 'nulo' vuelve a la postura de reposo.
+funcion animar_esqueleto(cualquiera e, cualquiera nombre, cualquiera mezcla = 0.12): nulo {
+    _es_esqueleto(e, "animar")
+    si nombre != nulo y no e["animaciones"].contiene(nombre) {
+        lanzar ErrorArgumento("huesos.animar(): no hay ninguna animación '{nombre}'; hay {texto.unir(e["animaciones"].claves(), ", ")}")
+    }
+    si no (mezcla es numero) o mezcla < 0 { lanzar ErrorArgumento("huesos.animar(): la mezcla son segundos, 0 o más") }
+    si e["actual"] == nombre { devolver nulo }
+    e["antes"] = si mezcla > 0 { _huesos_postura(e) } sino { nulo }
+    e["mezcla"] = mezcla
+    e["actual"] = nombre
+    e["desde"] = juego.tiempo()
+}
+
+# acabada_esqueleto(esqueleto): ¿ha llegado al final una animación que no se repite?
+funcion acabada_esqueleto(cualquiera e): logico {
+    _es_esqueleto(e, "acabada")
+    si e["actual"] == nulo { devolver falso }
+    sea cfg = e["animaciones"][e["actual"]]
+    devolver no _de(cfg, "repetir", verdadero) y juego.tiempo() - e["desde"] >= cfg["segundos"]
+}
+
+# Lo que suma una animación a un hueso en el segundo t: [ángulo, x, y]
+funcion _huesos_clave(lista claves, numero t, texto nombre_curva): lista {
+    sea b = claves[0]
+    si t <= b[0] { devolver [b[1], si b.longitud() == 4 { b[2] } sino { 0 }, si b.longitud() == 4 { b[3] } sino { 0 }] }
+    sea a = b
+    sea n = claves.longitud()
+    para (i = 1; i < n; i++) {
+        a = b
+        b = claves[i]
+        si b[0] >= t { romper }
+    }
+    sea k = 1
+    si t < b[0] { k = _curva(nombre_curva, (t - a[0]) / (b[0] - a[0])) }
+    sea r = [a[1] + (b[1] - a[1]) * k, 0, 0]
+    si a.longitud() == 4 o b.longitud() == 4 {
+        para (j = 1; j <= 2; j++) {
+            sea va = si a.longitud() == 4 { a[j + 1] } sino { 0 }
+            sea vb = si b.longitud() == 4 { b[j + 1] } sino { 0 }
+            r[j] = va + (vb - va) * k
+        }
+    }
+    devolver r
+}
+
+# La postura de ahora: {hueso: [ángulo, x, y]}, lo que se suma a la de reposo
+funcion _huesos_postura(diccionario e): diccionario {
+    sea r = {}
+    si e["actual"] != nulo {
+        sea cfg = e["animaciones"][e["actual"]]
+        sea t = juego.tiempo() - e["desde"]
+        sea dura = cfg["segundos"]
+        t = si _de(cfg, "repetir", verdadero) { t % dura } sino { matematica.minimo(t, dura) }
+        sea c = _de(cfg, "curva", "suave")
+        sea claves = _de(cfg, "claves", {})
+        para cada texto h en claves { r[h] = _huesos_clave(claves[h], t, c) }
+    }
+    sea antes = e["antes"]
+    si antes != nulo {
+        sea k = (juego.tiempo() - e["desde"]) / e["mezcla"]
+        si k >= 1 { e["antes"] = nulo } sino {
+            para cada texto h en antes { si no r.contiene(h) { r[h] = [0, 0, 0] } }
+            para cada texto h en r {
+                sea a = si antes.contiene(h) { antes[h] } sino { [0, 0, 0] }
+                sea b = r[h]
+                # el giro, por el camino corto
+                sea g = (b[0] - a[0]) % 360
+                si g > 180 { g = g - 360 }
+                si g < -180 { g = g + 360 }
+                r[h] = [a[0] + g * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
+            }
+        }
+    }
+    devolver r
+}
+
+# Dónde está cada hueso y cuánto gira, desde los pies: {hueso: [x, y, ángulo, coseno, seno]}
+funcion _huesos_sitios(diccionario e): diccionario {
+    sea postura = _huesos_postura(e)
+    sea huesos = e["huesos"]
+    sea giros = e["giros"]
+    sea r = {}
+    para cada texto h en e["orden"] {
+        sea d = huesos[h]
+        sea x = _de(d, "x", 0)
+        sea y0 = _de(d, "y", 0)
+        sea a = _de(d, "angulo", 0)
+        si postura.contiene(h) {
+            sea p = postura[h]
+            a = a + p[0]
+            x = x + p[1]
+            y0 = y0 + p[2]
+        }
+        si giros.contiene(h) { a = a + giros[h] }
+        sea de_quien = _de(d, "padre", nulo)
+        si de_quien != nulo {
+            sea q = r[de_quien]
+            sea nx = q[0] + x * q[3] - y0 * q[4]
+            y0 = q[1] + x * q[4] + y0 * q[3]
+            x = nx
+            a = a + q[2]
+        }
+        sea rad = a * matematica.PI / 180
+        r[h] = [x, y0, a, matematica.coseno(rad), matematica.seno(rad)]
+    }
+    devolver r
+}
+
+# Un punto del esqueleto (desde los pies), en su sitio del mundo
+funcion _huesos_mundo(numero lx, numero ly, numero x, numero y0, numero escala, logico espejo, numero giro): lista {
+    lx = lx * escala
+    ly = ly * escala
+    si espejo { lx = -lx }
+    si giro == 0 { devolver [x + lx, y0 + ly] }
+    sea rad = giro * matematica.PI / 180
+    sea c = matematica.coseno(rad)
+    sea s = matematica.seno(rad)
+    devolver [x + lx * c - ly * s, y0 + lx * s + ly * c]
+}
+
+funcion _huesos_opciones(cualquiera opciones, texto fn): diccionario {
+    si opciones == nulo { devolver {} }
+    si no (opciones es diccionario) { lanzar ErrorTipo("huesos.{fn}(): las opciones van en un diccionario, como en dibujar()") }
+    para cada texto c en opciones {
+        si no _DIBUJAR_HUESOS.contiene(c) { lanzar ErrorArgumento("huesos.{fn}(): no conozco la opción '{c}' (hay {texto.unir(_DIBUJAR_HUESOS, ", ")})") }
+    }
+    devolver opciones
+}
+
+# dibujar_esqueleto(esqueleto, x, y[, opciones]): con los pies en (x, y). Opciones:
+# escala, espejo, angulo, y las de dibujar() para todas las piezas (alfa, color,
+# blanco, mezcla y capa).
+funcion dibujar_esqueleto(cualquiera e, numero x, numero y0, cualquiera opciones = nulo): nulo {
+    _es_esqueleto(e, "dibujar")
+    sea op = _huesos_opciones(opciones, "dibujar")
+    sea escala = _de(op, "escala", 1)
+    sea espejo = a_logico(_de(op, "espejo", falso))
+    sea giro = _de(op, "angulo", 0)
+    sea sitios = _huesos_sitios(e)
+    para cada diccionario p en e["piezas"] {
+        sea q = sitios[p["hueso"]]
+        sea px = _de(p, "x", 0)
+        sea py = _de(p, "y", 0)
+        sea c = _huesos_mundo(q[0] + px * q[3] - py * q[4], q[1] + px * q[4] + py * q[3], x, y0, escala, espejo, giro)
+        sea a = q[2] + _de(p, "angulo", 0)
+        sea d = {"centrado": verdadero, "escala": escala * _de(p, "escala", 1), "espejo": espejo, "angulo": giro + (si espejo { -a } sino { a })}
+        si p.contiene("cuadro") { d["cuadro"] = p["cuadro"] }
+        si p.contiene("fila") { d["fila"] = p["fila"] }
+        para cada texto k en op { si k != "escala" y k != "espejo" y k != "angulo" { d[k] = op[k] } }
+        juego.dibujar(p["imagen"], c[0], c[1], d)
+    }
+}
+
+# punto_esqueleto(esqueleto, hueso, x, y[, opciones]): [x, y, ángulo] de donde
+# empieza ese hueso si se dibuja así: para la espada de la mano, una bala que sale
+# del cañón o la caja de un golpe. Con "dentro": [x, y], un punto medido desde el hueso.
+funcion punto_esqueleto(cualquiera e, cualquiera hueso, numero x, numero y0, cualquiera opciones = nulo): lista {
+    _es_esqueleto(e, "punto")
+    si no e["huesos"].contiene(hueso) { lanzar ErrorArgumento("huesos.punto(): no hay ningún hueso '{hueso}'; hay {texto.unir(e["orden"], ", ")}") }
+    sea op = si opciones es diccionario { _huesos_copia(opciones) } sino { opciones }
+    sea dentro = [0, 0]
+    si op es diccionario y op.contiene("dentro") {
+        dentro = op["dentro"]
+        si no (dentro es lista) o dentro.longitud() != 2 { lanzar ErrorTipo("huesos.punto(): \"dentro\" es [x, y], medido desde el hueso") }
+        op.eliminar("dentro")
+    }
+    op = _huesos_opciones(op, "punto")
+    sea espejo = a_logico(_de(op, "espejo", falso))
+    sea giro = _de(op, "angulo", 0)
+    sea q = _huesos_sitios(e)[hueso]
+    sea c = _huesos_mundo(q[0] + dentro[0] * q[3] - dentro[1] * q[4], q[1] + dentro[0] * q[4] + dentro[1] * q[3],
+        x, y0, _de(op, "escala", 1), espejo, giro)
+    devolver [c[0], c[1], giro + (si espejo { -q[2] } sino { q[2] })]
 }

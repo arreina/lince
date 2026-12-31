@@ -136,6 +136,8 @@ static struct {
     int  (*UpdateTexture)(void *, const void *, const void *, int);
     int  (*SetClipRect)(void *, const JgRect *);
     void *(*PreferredLocales)(void);                                 /* SDL ≥ 2.0.14 */
+    int  (*RenderGeometry)(void *, void *, const void *, int, const int *, int);   /* SDL ≥ 2.0.18: sombras y filtros */
+    int  (*TextureScale)(void *, int);                               /* SDL ≥ 2.0.12: 0 píxeles, 1 suave */
     void (*Free)(void *);
 } _jg;
 
@@ -511,12 +513,16 @@ static void jg_cam_aplicar(void) {
     }
 }
 
+/* Con filtros (ver «Filtros»), lo que se dibuja va a una textura del tamaño del
+   juego, que presentar() pasa a la ventana; sin ellos, NULL: la ventana */
+static void *_jg_escena, *_jg_escena_espera;     /* espera: la que se usará desde el fotograma siguiente */
+
 /* Lo dibujado con una cámara con zoom o giro, a la pantalla; y fuera el recorte de su zona */
 static void jg_cam_soltar(void) {
     if (!_jgs.abierta) return;
     if (_jgs.cam_tex_activa) {
         _jgs.cam_tex_activa = 0;
-        _jg.SetRenderTarget(_jgs.render, NULL);
+        _jg.SetRenderTarget(_jgs.render, _jg_escena);
         double zx, zy, zw, zh;
         jg_cam_zona(&zx, &zy, &zw, &zh);
         double zoom = _jgs.cam_zoom > 0 ? _jgs.cam_zoom : 1;
@@ -787,6 +793,8 @@ static int jg_cargar(void) {
     *(void **)(&_jg.SetRenderTarget) = JG_SIMBOLO(h, "SDL_SetRenderTarget");
     *(void **)(&_jg.SetClipRect) = JG_SIMBOLO(h, "SDL_RenderSetClipRect");
     *(void **)(&_jg.PreferredLocales) = JG_SIMBOLO(h, "SDL_GetPreferredLocales");
+    *(void **)(&_jg.RenderGeometry) = JG_SIMBOLO(h, "SDL_RenderGeometry");
+    *(void **)(&_jg.TextureScale) = JG_SIMBOLO(h, "SDL_SetTextureScaleMode");
     *(void **)(&_jg.Free) = JG_SIMBOLO(h, "SDL_free");
     *(void **)(&_jg.ShowCursor) = JG_SIMBOLO(h, "SDL_ShowCursor");
     *(void **)(&_jg.RelativeMouse) = JG_SIMBOLO(h, "SDL_SetRelativeMouseMode");
@@ -1012,12 +1020,15 @@ static Valor *fn_jg_accesibilidad(Valor **a, int n) {
 }
 
 static void jg_luces_liberar(void);
-static int _jg_nluces;                  /* las luces de este fotograma (ver «Luces») */
+static void jg_luces_olvidar(void);
+static void jg_filtros_liberar(void);
+static void jg_escena_mostrar(void);
 static void jg_cerrar_todo(void) {
     jg_capas_olvidar();
     if (_jgs.cam_tex) { _jg.DestroyTexture(_jgs.cam_tex); _jgs.cam_tex = NULL; }
     if (_jga.tex) { _jg.DestroyTexture(_jga.tex); _jga.tex = NULL; }
     jg_luces_liberar();
+    jg_filtros_liberar();
     _jgs.cam_tex_activa = _jgs.cam_recorte = 0;
     jg_cerrar_audio_prueba();
     jg_parar_flujo();
@@ -1198,6 +1209,9 @@ static Valor *fn_jg_suelo_nativo(Valor **a, int n) {
     if (m->rampa[i]) return valor_booleano(h == m->rampa_base[i] || h == m->rampa_base[i] + 1);
     return valor_booleano(h >= 0 && h < 8 && (m->niveles[i] >> h & 1));
 }
+static JgTiled *jg_tiled_num(Valor *v);
+static Valor *jg_dic(Valor *d, const char *clave);
+static int jg_es_solida(const JgMapa *m, int c, int f);
 static JgTiled *jg_tiled_num(Valor *v) {
     int k = (int)v->numero;
     return k >= 0 && k < _jgs.ntiled && _jgs.tiled[k].usado ? &_jgs.tiled[k] : NULL;
@@ -2068,7 +2082,8 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
         if (hay_error) { jg_capas_olvidar(); return valor_nulo(); }
     } else jg_capas_olvidar();
     jg_cam_soltar();                               /* lo de una cámara con zoom o giro, a la ventana */
-    _jg_nluces = 0;                                /* las luces que no se dibujaron, olvidadas */
+    jg_luces_olvidar();                            /* las que no se dibujaron */
+    jg_escena_mostrar();                           /* con filtros, lo dibujado pasa a la ventana */
     interprete_perfil_categoria(PERFIL_PRESENTAR);     /* desde aquí, mostrarlo y esperar */
     if (recarga_error()) jg_aviso_error(recarga_error(), 0);
     jg_filtro_color();                             /* el de daltonismo, si el jugador lo eligió */
@@ -2159,6 +2174,8 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
         _jg.WindowToLogical(_jgs.render, _jgs.rx, _jgs.ry, &lx, &ly);
         _jgs.rx = (int)lx; _jgs.ry = (int)ly;
     }
+    if (_jg_escena_espera) { _jg_escena = _jg_escena_espera; _jg_escena_espera = NULL; }
+    if (_jg_escena) _jg.SetRenderTarget(_jgs.render, _jg_escena);     /* el fotograma siguiente */
     jg_leer_mandos();
     jg_recoger_voces();
     jg_alimentar_flujo();
@@ -6589,9 +6606,16 @@ static Valor *fn_jg_cubrir(Valor **a, int n) {
    que empieza en ese color, y se multiplica con lo que hay. Se llama después
    del mundo y antes del marcador (o con "capa"). */
 #define JG_LUCES 256
-typedef struct { float x, y, r, angulo, apertura; unsigned char color[3], alfa; int cono; } JgLuz;
+typedef struct { float x, y; unsigned char c[4]; float u, v; } JgVertice;        /* SDL_Vertex */
+typedef struct { float x, y, r, angulo, apertura; unsigned char color[3], alfa; int cono;
+                 JgVertice *forma; int nforma; } JgLuz;           /* forma: hasta dónde llega, con muros */
 static JgLuz _jg_luces[JG_LUCES];
 static int _jg_nluces;
+static void jg_luces_olvidar(void) {
+    for (int i = 0; i < _jg_nluces; i++) { free(_jg_luces[i].forma); _jg_luces[i].forma = NULL; }
+    _jg_nluces = 0;
+}
+static void *_jg_una_luz;                           /* una luz con muros, antes de sumarla */
 static void *_jg_mapa_luz, *_jg_tex_luz;           /* el mapa de luz y el degradado de una luz redonda */
 static struct { int apertura; void *tex; } _jg_conos[16];
 static int _jg_nconos;
@@ -6640,9 +6664,175 @@ static void jg_a_ventana(double x, double y, double *sx, double *sy, double *esc
     *giro = _jgs.cam_giro;
 }
 
+/* ── Los muros de una luz ──
+   Se juntan los lados de los muros que dan hacia la luz (los de detrás no hacen
+   falta, y sin ellos una lámpara metida en la pared alumbra hacia fuera), se
+   lanza un rayo a cada esquina y a sus dos lados, y con los puntos donde chocan
+   se hace la forma de lo iluminado: un abanico de triángulos alrededor de la luz.
+   Todo en el mundo, con la luz en (0, 0). */
+#define JG_LADOS 2048
+typedef struct { double ax, ay, bx, by; } JgLado;
+static JgLado _jg_lados[JG_LADOS];
+static int _jg_nlados;
+
+/* Un lado con lo macizo a la derecha según se va de a a b (y hacia abajo); con
+   'dos_caras' (una línea suelta) da igual por qué lado esté la luz */
+static void jg_lado(double ax, double ay, double bx, double by, double r, int dos_caras) {
+    if (_jg_nlados == JG_LADOS) return;
+    double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    if (l2 <= 0 || !(l2 < 1e18)) return;
+    if (!dos_caras && dx * -ay - dy * -ax >= 0) return;              /* de espaldas a la luz */
+    double t = -(ax * dx + ay * dy) / l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    double px = ax + dx * t, py = ay + dy * t;
+    if (px * px + py * py > r * r) return;                           /* demasiado lejos */
+    _jg_lados[_jg_nlados++] = (JgLado){ax, ay, bx, by};
+}
+
+static void jg_lados_caja(double x, double y, double w, double h, double r) {
+    jg_lado(x, y, x + w, y, r, 0);
+    jg_lado(x + w, y, x + w, y + h, r, 0);
+    jg_lado(x + w, y + h, x, y + h, r, 0);
+    jg_lado(x, y + h, x, y, r, 0);
+}
+
+/* Las casillas sólidas de alrededor: solo los lados que dan a una libre, y los
+   seguidos juntos en uno */
+static void jg_lados_mapa(const JgMapa *m, double lx, double ly, double r) {
+    double t = m->tam;
+    int c0 = (int)floor((lx - r) / t), c1 = (int)floor((lx + r) / t);
+    int f0 = (int)floor((ly - r) / t), f1 = (int)floor((ly + r) / t);
+    if (c0 < 0) c0 = 0;
+    if (f0 < 0) f0 = 0;
+    if (c1 >= m->cols) c1 = m->cols - 1;
+    if (f1 >= m->filas) f1 = m->filas - 1;
+    #define JG_MACIZA(c, f) ((c) >= 0 && (f) >= 0 && (c) < m->cols && (f) < m->filas && jg_es_solida(m, c, f))
+    for (int f = f0; f <= f1; f++)
+        for (int lado = -1; lado <= 1; lado += 2)
+            for (int c = c0; c <= c1; c++) {
+                int c2 = c;
+                while (c2 <= c1 && JG_MACIZA(c2, f) && !JG_MACIZA(c2, f + lado)) c2++;
+                if (c2 == c) continue;
+                double y = (lado < 0 ? f : f + 1) * t - ly, a = c * t - lx, b = c2 * t - lx;
+                if (lado < 0) jg_lado(a, y, b, y, r, 0); else jg_lado(b, y, a, y, r, 0);
+                c = c2;
+            }
+    for (int c = c0; c <= c1; c++)
+        for (int lado = -1; lado <= 1; lado += 2)
+            for (int f = f0; f <= f1; f++) {
+                int f2 = f;
+                while (f2 <= f1 && JG_MACIZA(c, f2) && !JG_MACIZA(c + lado, f2)) f2++;
+                if (f2 == f) continue;
+                double x = (lado < 0 ? c : c + 1) * t - lx, a = f * t - ly, b = f2 * t - ly;
+                if (lado < 0) jg_lado(x, b, x, a, r, 0); else jg_lado(x, a, x, b, r, 0);
+                f = f2;
+            }
+    #undef JG_MACIZA
+}
+
+/* Un muro: un mapa, [x, y, ancho, alto], [[x, y], [x, y], ...] o un diccionario con
+   "x", "y", "ancho" y "alto" (un cuerpo de la física). 0 y el error si no es nada de eso. */
+static int jg_lados_muro(Valor *v, double lx, double ly, double r) {
+    const char *mal = "luz(): cada muro es [x, y, ancho, alto], una lista de puntos [[x, y], [x, y], ...], un mapa o "
+                      "un diccionario con \"x\", \"y\", \"ancho\" y \"alto\"";
+    if (v->tipo == VAL_DICCIONARIO) {
+        int k = jg_id_de(v, "mapa");
+        if (k >= 0) {
+            if (k >= _jgs.nmapas || !_jgs.mapas[k].celdas) { jg_error("ErrorTipo", "luz(): ese mapa ya no existe"); return 0; }
+            Valor *tl = jg_dic(v, "tiled");
+            JgTiled *td = tl && tl->tipo == VAL_NUMERO ? jg_tiled_num(tl) : NULL;
+            if (td && td->iso) { jg_error("ErrorArgumento", "luz(): \"muros\" no vale con un mapa isométrico"); return 0; }
+            jg_lados_mapa(&_jgs.mapas[k], lx, ly, r);
+            return 1;
+        }
+        double c[4];
+        static const char *const K[] = {"x", "y", "ancho", "alto"};
+        for (int i = 0; i < 4; i++) {
+            Valor *n = jg_dic(v, K[i]);
+            if (!n || n->tipo != VAL_NUMERO) { jg_error("ErrorTipo", mal); return 0; }
+            c[i] = n->numero;
+        }
+        jg_lados_caja(c[0] - lx, c[1] - ly, c[2], c[3], r);
+        return 1;
+    }
+    if (v->tipo != VAL_LISTA || v->lista.cantidad < 2) { jg_error("ErrorTipo", mal); return 0; }
+    Valor **e = v->lista.elementos;
+    int n = v->lista.cantidad;
+    if (e[0]->tipo == VAL_NUMERO) {
+        if (n != 4) { jg_error("ErrorTipo", mal); return 0; }
+        for (int i = 1; i < 4; i++) if (e[i]->tipo != VAL_NUMERO) { jg_error("ErrorTipo", mal); return 0; }
+        jg_lados_caja(e[0]->numero - lx, e[1]->numero - ly, e[2]->numero, e[3]->numero, r);
+        return 1;
+    }
+    double area = 0;
+    for (int i = 0; i < n; i++) {
+        Valor *p = e[i];
+        if (p->tipo != VAL_LISTA || p->lista.cantidad < 2 || p->lista.elementos[0]->tipo != VAL_NUMERO ||
+            p->lista.elementos[1]->tipo != VAL_NUMERO) { jg_error("ErrorTipo", mal); return 0; }
+    }
+    #define JG_PX(i) (e[i]->lista.elementos[0]->numero - lx)
+    #define JG_PY(i) (e[i]->lista.elementos[1]->numero - ly)
+    for (int i = 0; i < n; i++) { int j = (i + 1) % n; area += JG_PX(i) * JG_PY(j) - JG_PX(j) * JG_PY(i); }
+    if (n == 2) { jg_lado(JG_PX(0), JG_PY(0), JG_PX(1), JG_PY(1), r, 1); return 1; }
+    for (int i = 0; i < n; i++) {
+        int j = (i + 1) % n;
+        if (area >= 0) jg_lado(JG_PX(i), JG_PY(i), JG_PX(j), JG_PY(j), r, 0);
+        else jg_lado(JG_PX(j), JG_PY(j), JG_PX(i), JG_PY(i), r, 0);
+    }
+    #undef JG_PX
+    #undef JG_PY
+    return 1;
+}
+
+static int jg_cmp_doble(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* La forma de lo que alumbra 'l', con los lados que hay en _jg_lados. (sx, sy), escala y
+   giro: dónde queda en la ventana. 'borde': lo que entra la luz en el muro. */
+static void jg_forma_luz(JgLuz *l, double r, double ang, double borde, double escala, double giro) {
+    int max = _jg_nlados * 6 + 72, n = 0;
+    double *as = malloc(sizeof(double) * (size_t)max);
+    if (!as) return;
+    const double PI2 = 6.28318530717958648;
+    for (int i = 0; i < 72; i++) as[n++] = i * PI2 / 72 - PI2 / 2;
+    for (int i = 0; i < _jg_nlados; i++)
+        for (int k = 0; k < 2; k++) {
+            double a = k ? atan2(_jg_lados[i].by, _jg_lados[i].bx) : atan2(_jg_lados[i].ay, _jg_lados[i].ax);
+            as[n++] = a - 1e-4; as[n++] = a; as[n++] = a + 1e-4;
+        }
+    qsort(as, (size_t)n, sizeof(double), jg_cmp_doble);
+    l->forma = malloc(sizeof(JgVertice) * (size_t)(n + 1));
+    if (!l->forma) { free(as); return; }
+    unsigned char c[4] = {(unsigned char)(l->color[0] * l->alfa / 255), (unsigned char)(l->color[1] * l->alfa / 255),
+                          (unsigned char)(l->color[2] * l->alfa / 255), 255};
+    double cg = cos(giro * PI2 / 360) * escala, sg = sin(giro * PI2 / 360) * escala;
+    double ca = l->cono ? cos(ang * PI2 / 360) : 1, sa = l->cono ? sin(ang * PI2 / 360) : 0;
+    l->forma[0] = (JgVertice){l->x, l->y, {c[0], c[1], c[2], c[3]}, 0.5f, 0.5f};
+    l->nforma = 1;
+    for (int i = 0; i < n; i++) {
+        double dx = cos(as[i]), dy = sin(as[i]), d = r;
+        for (int k = 0; k < _jg_nlados; k++) {
+            const JgLado *s = &_jg_lados[k];
+            double ex = s->bx - s->ax, ey = s->by - s->ay, den = dx * ey - dy * ex;
+            if (fabs(den) < 1e-12) continue;
+            double t = (s->ax * ey - s->ay * ex) / den, u = (s->ax * dy - s->ay * dx) / den;
+            if (t >= 0 && t < d && u >= -1e-9 && u <= 1 + 1e-9) d = t;
+        }
+        if (d < r) { d += borde; if (d > r) d = r; }
+        double x = dx * d, y = dy * d;
+        l->forma[l->nforma++] = (JgVertice){(float)(l->x + x * cg - y * sg), (float)(l->y + x * sg + y * cg),
+            {c[0], c[1], c[2], c[3]}, (float)(0.5 + (x * ca + y * sa) / (2 * r)), (float)(0.5 + (y * ca - x * sa) / (2 * r))};
+    }
+    free(as);
+}
+
 /* luz(x, y, radio[, opciones]): opciones "color" ([255, 255, 255]), "intensidad"
    (0 a 1), "forma" ("circulo" o "cono", una linterna), "angulo" (hacia dónde
-   apunta el cono, en grados) y "apertura" (lo ancho del cono, 60) */
+   apunta el cono, en grados), "apertura" (lo ancho del cono, 60), "muros" (lo que
+   no deja pasar la luz: un mapa o una lista de muros) y "borde" (lo que entra la
+   luz en un muro, para que se vea: 8) */
 static Valor *fn_jg_luz(Valor **a, int n) {
     JG_ABIERTA();
     double x, y, r;
@@ -6650,11 +6840,12 @@ static Valor *fn_jg_luz(Valor **a, int n) {
     if (r <= 0) return jg_error("ErrorArgumento", "luz(): el radio es mayor que 0");
     JgLuz l = {0};
     l.color[0] = l.color[1] = l.color[2] = 255;
-    double inten = 1, ang = 0, aper = 60;
+    double inten = 1, ang = 0, aper = 60, borde = 8;
+    Valor *muros = NULL;
     if (n > 3) {
         Valor *op = a[3];
         if (op->tipo != VAL_DICCIONARIO) return jg_error("ErrorTipo", "luz(): las opciones van en un diccionario: {\"color\": [255, 200, 120]}");
-        static const char *const V[] = {"color", "intensidad", "forma", "angulo", "apertura", NULL};
+        static const char *const V[] = {"color", "intensidad", "forma", "angulo", "apertura", "muros", "borde", NULL};
         if (!jg_opciones_validas(op, "luz", V)) return valor_nulo();
         Valor *cv = jg_opcion_valor(op, "color");
         if (cv) {
@@ -6674,6 +6865,11 @@ static Valor *fn_jg_luz(Valor **a, int n) {
         jg_opcion(op, "angulo", &ang);
         if (jg_opcion(op, "apertura", &aper) && (aper <= 0 || aper > 359))
             return jg_error("ErrorArgumento", "luz(): \"apertura\" son los grados del cono (más de 0 y menos de 360)");
+        if (jg_opcion(op, "borde", &borde) && borde < 0)
+            return jg_error("ErrorArgumento", "luz(): \"borde\" no es negativo");
+        muros = jg_opcion_valor(op, "muros");
+        if (muros && muros->tipo != VAL_LISTA && muros->tipo != VAL_DICCIONARIO)
+            return jg_error("ErrorTipo", "luz(): \"muros\" es un mapa o una lista de muros: [[x, y, ancho, alto], ...]");
     }
     if (_jg_nluces == JG_LUCES) return valor_nulo();          /* demasiadas: las de más no se ven */
     double sx, sy, esc, giro;
@@ -6682,6 +6878,13 @@ static Valor *fn_jg_luz(Valor **a, int n) {
     l.angulo = (float)(ang + giro);
     l.apertura = (float)aper;
     l.alfa = (unsigned char)(inten * 255 + 0.5);
+    if (muros) {
+        _jg_nlados = 0;
+        if (muros->tipo == VAL_DICCIONARIO) { if (!jg_lados_muro(muros, x, y, r)) return valor_nulo(); }
+        else for (int i = 0; i < muros->lista.cantidad; i++)
+            if (!jg_lados_muro(muros->lista.elementos[i], x, y, r)) return valor_nulo();
+        if (_jg_nlados && _jg.RenderGeometry) jg_forma_luz(&l, r, ang, borde, esc, giro);
+    }
     _jg_luces[_jg_nluces++] = l;
     return valor_nulo();
 }
@@ -6692,9 +6895,12 @@ static Valor *fn_jg_luz(Valor **a, int n) {
 static void jg_luces_liberar(void) {
     if (_jg_mapa_luz) _jg.DestroyTexture(_jg_mapa_luz);
     if (_jg_tex_luz) _jg.DestroyTexture(_jg_tex_luz);
+    if (_jg_una_luz) _jg.DestroyTexture(_jg_una_luz);
+    _jg_una_luz = NULL;
     for (int k = 0; k < _jg_nconos; k++) if (_jg_conos[k].tex) _jg.DestroyTexture(_jg_conos[k].tex);
     _jg_mapa_luz = _jg_tex_luz = NULL;
-    _jg_nconos = _jg_nluces = 0;
+    _jg_nconos = 0;
+    jg_luces_olvidar();
 }
 
 static Valor *fn_jg_dibujar_luces(Valor **a, int n) {
@@ -6709,7 +6915,7 @@ static Valor *fn_jg_dibujar_luces(Valor **a, int n) {
     }
     if (jg_diferir(fn_jg_dibujar_luces, a, n)) return valor_nulo();
     jg_cam_soltar();                                /* lo de la cámara, a la ventana: aquí todo va en la ventana */
-    if (!_jg.CreateTexture || !_jg.SetRenderTarget) { _jg_nluces = 0; return valor_nulo(); }
+    if (!_jg.CreateTexture || !_jg.SetRenderTarget) { jg_luces_olvidar(); return valor_nulo(); }
     if (_jg_mapa_luz) {
         unsigned f; int acc, w, h;
         _jg.QueryTexture(_jg_mapa_luz, &f, &acc, &w, &h);
@@ -6717,7 +6923,7 @@ static Valor *fn_jg_dibujar_luces(Valor **a, int n) {
     }
     if (!_jg_mapa_luz) {
         _jg_mapa_luz = _jg.CreateTexture(_jgs.render, 0x16362004, 2, _jgs.ancho, _jgs.alto);
-        if (!_jg_mapa_luz) { _jg_nluces = 0; return valor_nulo(); }
+        if (!_jg_mapa_luz) { jg_luces_olvidar(); return valor_nulo(); }
     }
     if (!_jg_tex_luz) _jg_tex_luz = jg_textura_luz(0);
     _jg.SetRenderTarget(_jgs.render, _jg_mapa_luz);
@@ -6738,16 +6944,445 @@ static Valor *fn_jg_dibujar_luces(Valor **a, int n) {
             }
         }
         if (!t) continue;
+        if (l->forma) {                                          /* con muros: solo hasta donde llega */
+            int *idx = malloc(sizeof(int) * (size_t)l->nforma * 3);
+            if (!idx) continue;
+            int ni = 0;
+            for (int k = 1; k < l->nforma; k++) { idx[ni++] = 0; idx[ni++] = k; idx[ni++] = k + 1 < l->nforma ? k + 1 : 1; }
+            /* se pinta aparte y luego se suma: así la raya que comparten dos triángulos no se suma dos veces */
+            if (!_jg_una_luz) _jg_una_luz = _jg.CreateTexture(_jgs.render, 0x16362004, 2, _jgs.ancho, _jgs.alto);
+            JgRect caja = {(int)floor(l->x - l->r) - 1, (int)floor(l->y - l->r) - 1, (int)ceil(l->r * 2) + 3, (int)ceil(l->r * 2) + 3};
+            int x1 = caja.x + caja.w, y1 = caja.y + caja.h;
+            if (caja.x < 0) caja.x = 0;
+            if (caja.y < 0) caja.y = 0;
+            caja.w = (x1 > _jgs.ancho ? _jgs.ancho : x1) - caja.x;
+            caja.h = (y1 > _jgs.alto ? _jgs.alto : y1) - caja.y;
+            if (_jg_una_luz && caja.w > 0 && caja.h > 0) {
+                _jg.SetRenderTarget(_jgs.render, _jg_una_luz);
+                _jg.SetDrawColor(_jgs.render, 0, 0, 0, 255);
+                _jg.RenderClear(_jgs.render);
+                _jg.TextureColor(t, 255, 255, 255);
+                _jg.TextureAlpha(t, 255);
+                _jg.TextureBlend(t, 0);
+                if (_jg.TextureScale) _jg.TextureScale(t, 1);
+                _jg.RenderGeometry(_jgs.render, t, l->forma, l->nforma, idx, ni);
+                if (_jg.TextureScale) _jg.TextureScale(t, 0);
+                _jg.TextureBlend(t, 2);
+                _jg.SetRenderTarget(_jgs.render, _jg_mapa_luz);
+                _jg.TextureBlend(_jg_una_luz, 2);
+                _jg.RenderCopyEx(_jgs.render, _jg_una_luz, &caja, &caja, 0, NULL, 0);
+            }
+            free(idx);
+            continue;
+        }
         _jg.TextureColor(t, l->color[0], l->color[1], l->color[2]);
         _jg.TextureAlpha(t, l->alfa);
         JgRect d = {(int)floor(l->x - l->r), (int)floor(l->y - l->r), (int)ceil(l->r * 2), (int)ceil(l->r * 2)};
         _jg.RenderCopyEx(_jgs.render, t, NULL, &d, l->cono ? l->angulo : 0, NULL, 0);
     }
-    _jg.SetRenderTarget(_jgs.render, NULL);
+    _jg.SetRenderTarget(_jgs.render, _jg_escena);
     _jg.TextureBlend(_jg_mapa_luz, 4);                          /* multiplicar */
     JgRect todo = {0, 0, _jgs.ancho, _jgs.alto};
     _jg.RenderCopyEx(_jgs.render, _jg_mapa_luz, NULL, &todo, 0, NULL, 0);
-    _jg_nluces = 0;
+    jg_luces_olvidar();
+    return valor_nulo();
+}
+
+/* ── Filtros ──
+   filtro(tipo[, opciones]) cambia lo dibujado hasta ese momento: ondas de agua o de
+   calor, una explosión que deforma, desenfoque, brillo... y deformar(función), los
+   propios. SDL no deja poner programas en la tarjeta gráfica (shaders), así que se
+   hacen copiando la imagen en trozos: una malla de puntos en la que cada uno dice
+   de qué sitio de la imagen sale, y copias sumadas, reducidas o multiplicadas. Así
+   van igual en todas partes, también sin tarjeta gráfica.
+   Para leer lo dibujado hace falta que esté en una textura: desde el primer filtro
+   el juego se dibuja en _jg_escena, y presentar() la pasa a la ventana. */
+#define JG_ARGB 0x16362004
+#define JG_REDUCIDAS 5
+static void *_jg_copia, *_jg_reducida[JG_REDUCIDAS], *_jg_tex_vineta;
+
+static void jg_filtros_liberar(void) {
+    void **t[] = {&_jg_escena, &_jg_escena_espera, &_jg_copia, &_jg_tex_vineta};
+    for (int i = 0; i < 4; i++) if (*t[i]) { _jg.DestroyTexture(*t[i]); *t[i] = NULL; }
+    for (int i = 0; i < JG_REDUCIDAS; i++) if (_jg_reducida[i]) { _jg.DestroyTexture(_jg_reducida[i]); _jg_reducida[i] = NULL; }
+}
+
+static void *jg_lienzo(int w, int h) {
+    void *t = _jg.CreateTexture(_jgs.render, JG_ARGB, 2, w < 1 ? 1 : w, h < 1 ? 1 : h);
+    if (t) _jg.TextureBlend(t, 0);
+    return t;
+}
+
+/* Copia 'de' (su trozo 'src') en 'a' (su trozo 'dst'), con esa mezcla y color */
+static void jg_pasar(void *de, const JgRect *src, void *a, const JgRect *dst, int mezcla, int suave,
+                     unsigned char r, unsigned char g, unsigned char b, unsigned char alfa) {
+    _jg.SetRenderTarget(_jgs.render, a);
+    _jg.TextureBlend(de, mezcla);
+    _jg.TextureColor(de, r, g, b);
+    _jg.TextureAlpha(de, alfa);
+    if (_jg.TextureScale) _jg.TextureScale(de, suave);
+    _jg.RenderCopyEx(_jgs.render, de, src, dst, 0, NULL, 0);
+}
+
+/* Lo dibujado, a la ventana (en presentar) */
+static void jg_escena_mostrar(void) {
+    if (!_jg_escena) return;
+    _jg.SetRenderTarget(_jgs.render, NULL);
+    _jg.SetDrawColor(_jgs.render, 0, 0, 0, 255);
+    _jg.RenderClear(_jgs.render);
+    JgRect todo = {0, 0, _jgs.ancho, _jgs.alto};
+    jg_pasar(_jg_escena, NULL, NULL, &todo, 0, 0, 255, 255, 255, 255);
+}
+
+/* Que lo dibujado esté en _jg_escena, y una copia en _jg_copia. 0 si aquí no se puede
+   (un SDL2 de antes de la 2.0.18): el filtro no hace nada. */
+static int jg_filtro_listo(void) {
+    if (!_jg.CreateTexture || !_jg.SetRenderTarget || !_jg.RenderGeometry || !_jg.UpdateTexture || _jg_escena_espera) return 0;
+    if (!_jg_copia) _jg_copia = jg_lienzo(_jgs.ancho, _jgs.alto);
+    if (!_jg_copia) return 0;
+    if (!_jg_escena) {
+        /* el primero: lo que ya hay en la ventana se pasa a la textura (si la ventana está
+           ampliada no se puede, y este fotograma sale sin filtro) */
+        int w = 0, h = 0;
+        _jg.OutputSize(_jgs.render, &w, &h);
+        unsigned char *px = w == _jgs.ancho && h == _jgs.alto ? jg_leer_fotograma(JG_ARGB, &w, &h) : NULL;
+        void *t = jg_lienzo(_jgs.ancho, _jgs.alto);
+        if (!t) { free(px); return 0; }
+        if (!px) {                                        /* a partir del fotograma siguiente */
+            _jg.SetRenderTarget(_jgs.render, t);
+            _jg.SetDrawColor(_jgs.render, 0, 0, 0, 255);
+            _jg.RenderClear(_jgs.render);
+            _jg.SetRenderTarget(_jgs.render, NULL);
+            _jg_escena_espera = t;
+            return 0;
+        }
+        _jg.UpdateTexture(t, NULL, px, w * 4);
+        free(px);
+        _jg_escena = t;
+    }
+    jg_pasar(_jg_escena, NULL, _jg_copia, NULL, 0, 0, 255, 255, 255, 255);
+    _jg.SetRenderTarget(_jgs.render, _jg_escena);
+    return 1;
+}
+
+/* La malla: (cols + 1) × (filas + 1) puntos repartidos por 'z'. 'de' dice de dónde sale cada uno:
+   recibe el punto (en píxeles de la pantalla) y lo cambia por el de la imagen; y puede teñirlo. */
+#define JG_MALLA 128
+typedef int (*JgDeforma)(void *ctx, double *x, double *y, unsigned char color[4]);
+static void jg_malla(JgRect z, int cols, int filas, JgDeforma de, void *ctx) {
+    if (cols < 1) cols = 1;
+    if (filas < 1) filas = 1;
+    int nv = (cols + 1) * (filas + 1), ni = cols * filas * 6;
+    JgVertice *v = malloc(sizeof(JgVertice) * (size_t)nv);
+    int *ind = malloc(sizeof(int) * (size_t)ni);
+    int bien = v && ind;
+    for (int f = 0; bien && f <= filas; f++)
+        for (int c = 0; c <= cols; c++) {
+            double x = z.x + (double)z.w * c / cols, y = z.y + (double)z.h * f / filas, u = x, w = y;
+            JgVertice *p = &v[f * (cols + 1) + c];
+            p->c[0] = p->c[1] = p->c[2] = p->c[3] = 255;
+            if (!de(ctx, &u, &w, p->c)) { bien = 0; break; }
+            /* fuera de la zona, su borde */
+            u = u < z.x ? z.x : u > z.x + z.w ? z.x + z.w : u;
+            w = w < z.y ? z.y : w > z.y + z.h ? z.y + z.h : w;
+            p->x = (float)x; p->y = (float)y;
+            p->u = (float)(u / _jgs.ancho); p->v = (float)(w / _jgs.alto);
+        }
+    if (bien) {
+        int k = 0;
+        for (int f = 0; f < filas; f++)
+            for (int c = 0; c < cols; c++) {
+                int a = f * (cols + 1) + c, b = a + cols + 1;
+                ind[k++] = a; ind[k++] = a + 1; ind[k++] = b;
+                ind[k++] = a + 1; ind[k++] = b + 1; ind[k++] = b;
+            }
+        _jg.TextureBlend(_jg_copia, 0);
+        _jg.TextureColor(_jg_copia, 255, 255, 255);
+        _jg.TextureAlpha(_jg_copia, 255);
+        if (_jg.TextureScale) _jg.TextureScale(_jg_copia, 0);
+        _jg.SetRenderTarget(_jgs.render, _jg_escena);
+        _jg.RenderGeometry(_jgs.render, _jg_copia, v, nv, ind, ni);
+    }
+    free(v);
+    free(ind);
+}
+
+typedef struct { double x, y, radio, ancho, fuerza, longitud, fase; int vertical; } JgOnda;
+static int jg_def_ondas(void *ctx, double *x, double *y, unsigned char c[4]) {
+    JgOnda *o = ctx; (void)c;
+    if (o->vertical) *y += o->fuerza * sin(6.28318530717958648 * (*x / o->longitud + o->fase));
+    else *x += o->fuerza * sin(6.28318530717958648 * (*y / o->longitud + o->fase));
+    return 1;
+}
+static int jg_def_expansiva(void *ctx, double *x, double *y, unsigned char c[4]) {
+    JgOnda *o = ctx; (void)c;
+    double dx = *x - o->x, dy = *y - o->y, d = sqrt(dx * dx + dy * dy), k = fabs(d - o->radio) / (o->ancho / 2);
+    if (k >= 1 || d < 1e-6) return 1;
+    double e = o->fuerza * (0.5 + 0.5 * cos(3.14159265358979 * k));
+    *x -= dx / d * e; *y -= dy / d * e;
+    return 1;
+}
+static int jg_def_lente(void *ctx, double *x, double *y, unsigned char c[4]) {
+    JgOnda *o = ctx; (void)c;
+    double dx = *x - o->x, dy = *y - o->y, d = sqrt(dx * dx + dy * dy) / o->radio;
+    if (d >= 1) return 1;
+    double k = 1 - o->fuerza * (1 - d * d) * (1 - d * d);
+    *x = o->x + dx * k; *y = o->y + dy * k;
+    return 1;
+}
+static int jg_def_remolino(void *ctx, double *x, double *y, unsigned char c[4]) {
+    JgOnda *o = ctx; (void)c;
+    double dx = *x - o->x, dy = *y - o->y, d = sqrt(dx * dx + dy * dy) / o->radio;
+    if (d >= 1) return 1;
+    double a = -o->fuerza * 3.14159265358979 / 180 * (1 - d) * (1 - d);
+    *x = o->x + dx * cos(a) - dy * sin(a); *y = o->y + dx * sin(a) + dy * cos(a);
+    return 1;
+}
+
+/* Deja en _jg_reducida[0] la copia desenfocada (pasos: cuántas veces se reduce) */
+static int jg_desenfocar(int pasos, int brillo) {
+    for (int i = 0; i < pasos; i++) {
+        if (!_jg_reducida[i]) _jg_reducida[i] = jg_lienzo(_jgs.ancho >> (i + 1), _jgs.alto >> (i + 1));
+        if (!_jg_reducida[i]) return 0;
+    }
+    jg_pasar(_jg_copia, NULL, _jg_reducida[0], NULL, 0, 1, 255, 255, 255, 255);
+    /* para el brillo, por sí misma varias veces: lo oscuro casi desaparece y lo claro queda */
+    for (int i = 0; i < brillo; i++) jg_pasar(_jg_copia, NULL, _jg_reducida[0], NULL, 4, 1, 255, 255, 255, 255);
+    for (int i = 1; i < pasos; i++) jg_pasar(_jg_reducida[i - 1], NULL, _jg_reducida[i], NULL, 0, 1, 255, 255, 255, 255);
+    for (int i = pasos - 1; i > 0; i--) jg_pasar(_jg_reducida[i], NULL, _jg_reducida[i - 1], NULL, 0, 1, 255, 255, 255, 255);
+    return 1;
+}
+
+/* "zona": [x, y, ancho, alto] en la pantalla, recortada a ella. 0 y el error si no vale. */
+static int jg_filtro_zona(Valor *op, const char *fn, JgRect *z) {
+    char msg[120];
+    *z = (JgRect){0, 0, _jgs.ancho, _jgs.alto};
+    Valor *v = jg_opcion_valor(op, "zona");
+    if (!v || v->tipo == VAL_NULO) return 1;
+    double d[4];
+    int bien = v->tipo == VAL_LISTA && v->lista.cantidad == 4;
+    for (int i = 0; bien && i < 4; i++) {
+        if (v->lista.elementos[i]->tipo != VAL_NUMERO) bien = 0;
+        else { d[i] = v->lista.elementos[i]->numero; if (!(fabs(d[i]) < 1e6)) bien = 0; }
+    }
+    if (!bien) {
+        snprintf(msg, sizeof msg, "%s(): \"zona\" es [x, y, ancho, alto], en la pantalla", fn);
+        jg_error("ErrorTipo", msg);
+        return 0;
+    }
+    int x0 = (int)floor(d[0]), y0 = (int)floor(d[1]), x1 = (int)ceil(d[0] + d[2]), y1 = (int)ceil(d[1] + d[3]);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > _jgs.ancho) x1 = _jgs.ancho;
+    if (y1 > _jgs.alto) y1 = _jgs.alto;
+    *z = (JgRect){x0, y0, x1 - x0, y1 - y0};
+    return 1;
+}
+
+static const struct { const char *nombre; const char *opciones[10]; } JG_TIPOS_FILTRO[] = {
+    {"ondas", {"fuerza", "longitud", "velocidad", "direccion", "zona", "capa", NULL}},
+    {"onda_expansiva", {"x", "y", "radio", "ancho", "fuerza", "zona", "capa", NULL}},
+    {"lente", {"x", "y", "radio", "fuerza", "zona", "capa", NULL}},
+    {"remolino", {"x", "y", "radio", "fuerza", "zona", "capa", NULL}},
+    {"pixelar", {"tamaño", "zona", "capa", NULL}},
+    {"desenfocar", {"fuerza", "zona", "capa", NULL}},
+    {"brillo", {"fuerza", "zona", "capa", NULL}},
+    {"separar_colores", {"fuerza", "zona", "capa", NULL}},
+    {"tele", {"fuerza", "separacion", "zona", "capa", NULL}},
+    {"viñeta", {"fuerza", "color", "zona", "capa", NULL}},
+};
+#define JG_NFILTROS (int)(sizeof JG_TIPOS_FILTRO / sizeof JG_TIPOS_FILTRO[0])
+
+/* Una opción entre dos límites, o la de siempre. 0 y el error si se sale. */
+static int jg_filtro_num(Valor *op, const char *tipo, const char *clave, double min, double max, double *out) {
+    Valor *v = jg_opcion_valor(op, clave);
+    if (!v) return 1;
+    if (v->tipo == VAL_NUMERO && v->numero >= min && v->numero <= max) { *out = v->numero; return 1; }
+    char msg[200];
+    snprintf(msg, sizeof msg, "filtro(\"%s\"): \"%s\" es un número de %g a %g", tipo, clave, min, max);
+    jg_error("ErrorArgumento", msg);
+    return 0;
+}
+
+static Valor *fn_jg_filtro(Valor **a, int n) {
+    JG_ABIERTA();
+    int t = -1;
+    for (int i = 0; n > 0 && a[0]->tipo == VAL_TEXTO && i < JG_NFILTROS; i++)
+        if (!strcmp(a[0]->texto, JG_TIPOS_FILTRO[i].nombre)) t = i;
+    if (t < 0) return jg_error("ErrorArgumento", "filtro() espera \"ondas\", \"onda_expansiva\", \"lente\", \"remolino\", \"pixelar\", "
+                               "\"desenfocar\", \"brillo\", \"separar_colores\", \"tele\" o \"viñeta\"");
+    const char *nom = JG_TIPOS_FILTRO[t].nombre;
+    Valor *op = n > 1 && a[1]->tipo != VAL_NULO ? a[1] : NULL;
+    if (op && op->tipo != VAL_DICCIONARIO) return jg_error("ErrorTipo", "filtro(): las opciones van en un diccionario: {\"fuerza\": 4}");
+    if (op && !jg_opciones_validas(op, "filtro", JG_TIPOS_FILTRO[t].opciones)) return valor_nulo();
+    /* de cada uno: lo que vale "fuerza" si no se dice, y hasta dónde llega */
+    static const double FUERZA[][2] = {{4, 200}, {12, 200}, {0.5, 1}, {180, 3600}, {0, 0}, {4, 32}, {0.5, 1}, {3, 100}, {0.25, 1}, {0.6, 1}};
+    double fuerza = FUERZA[t][0], longitud = 40, vel = 1, x = 0, y = 0, radio = 100, ancho = 60, tam = 8, sep = 2;
+    if (!jg_filtro_num(op, nom, "fuerza", !strcmp(nom, "remolino") ? -3600 : !strcmp(nom, "lente") ? -1 : 0, FUERZA[t][1], &fuerza) ||
+        !jg_filtro_num(op, nom, "longitud", 2, 10000, &longitud) || !jg_filtro_num(op, nom, "velocidad", -100, 100, &vel) ||
+        !jg_filtro_num(op, nom, "radio", 0, 100000, &radio) || !jg_filtro_num(op, nom, "ancho", 1, 100000, &ancho) ||
+        !jg_filtro_num(op, nom, "tamaño", 1, 512, &tam) || !jg_filtro_num(op, nom, "separacion", 2, 64, &sep) ||
+        !jg_filtro_num(op, nom, "x", -1e9, 1e9, &x) || !jg_filtro_num(op, nom, "y", -1e9, 1e9, &y)) return valor_nulo();
+    if (t >= 1 && t <= 3 && (!jg_opcion_valor(op, "x") || !jg_opcion_valor(op, "y"))) {
+        char msg[120];
+        snprintf(msg, sizeof msg, "filtro(\"%s\") necesita \"x\" e \"y\": el centro, en el mundo", nom);
+        return jg_error("ErrorArgumento", msg);
+    }
+    Valor *dir = jg_opcion_valor(op, "direccion");
+    int vertical = dir && dir->tipo == VAL_TEXTO && !strcmp(dir->texto, "vertical");
+    if (dir && !vertical && (dir->tipo != VAL_TEXTO || strcmp(dir->texto, "horizontal")))
+        return jg_error("ErrorArgumento", "filtro(\"ondas\"): \"direccion\" es \"horizontal\" (la imagen se mueve de lado) o \"vertical\"");
+    unsigned char col[4] = {0, 0, 0, 255};
+    Valor *cv = jg_opcion_valor(op, "color");
+    if (cv) { Valor *arg[1] = {cv}; if (!jg_color(arg, 1, 0, col)) return valor_nulo(); }
+    JgRect z;
+    if (!jg_filtro_zona(op, "filtro", &z)) return valor_nulo();
+    if (jg_diferir(fn_jg_filtro, a, n)) return valor_nulo();
+    double sx, sy, esc, giro;
+    jg_a_ventana(x, y, &sx, &sy, &esc, &giro);
+    jg_cam_soltar();
+    if (z.w <= 0 || z.h <= 0 || !jg_filtro_listo()) return valor_nulo();
+
+    JgOnda o = {sx, sy, radio * esc, ancho * esc, fuerza, longitud, jg_reloj() * vel, vertical};
+    if (_jg.SetClipRect) _jg.SetClipRect(_jgs.render, &z);
+    switch (t) {
+        case 0: {                                          /* un trozo cada 2 píxeles: la imagen se corre por tiras */
+            int k = (vertical ? z.w : z.h) / 2;
+            if (k > 1024) k = 1024;
+            jg_malla(z, vertical ? k : 1, vertical ? 1 : k, jg_def_ondas, &o);
+            break;
+        }
+        case 1: case 2: case 3: {
+            /* solo el cuadrado que cambia, con más detalle */
+            double m = t == 1 ? o.radio + o.ancho / 2 : o.radio;
+            if (m <= 0) break;
+            int x0 = (int)floor(sx - m), y0 = (int)floor(sy - m), x1 = (int)ceil(sx + m), y1 = (int)ceil(sy + m);
+            if (x0 < z.x) x0 = z.x;
+            if (y0 < z.y) y0 = z.y;
+            if (x1 > z.x + z.w) x1 = z.x + z.w;
+            if (y1 > z.y + z.h) y1 = z.y + z.h;
+            JgRect q = {x0, y0, x1 - x0, y1 - y0};
+            if (q.w <= 0 || q.h <= 0) break;
+            o.fuerza = t == 1 ? fuerza * esc : fuerza;
+            int cx = q.w / 6, cy = q.h / 6;
+            jg_malla(q, cx > JG_MALLA ? JG_MALLA : cx, cy > JG_MALLA ? JG_MALLA : cy,
+                     t == 1 ? jg_def_expansiva : t == 2 ? jg_def_lente : jg_def_remolino, &o);
+            break;
+        }
+        case 4: {                                          /* reducida y ampliada: cada cuadro, un color */
+            int tm = (int)tam, w = (z.w + tm - 1) / tm, h = (z.h + tm - 1) / tm;
+            if (tm < 2) break;
+            if (!_jg_reducida[0]) _jg_reducida[0] = jg_lienzo(_jgs.ancho >> 1, _jgs.alto >> 1);
+            if (!_jg_reducida[0]) break;
+            JgRect chica = {0, 0, w, h}, en = {z.x, z.y, w * tm, h * tm};
+            jg_pasar(_jg_copia, &z, _jg_reducida[0], &chica, 0, 0, 255, 255, 255, 255);
+            _jg.SetRenderTarget(_jgs.render, _jg_escena);
+            if (_jg.SetClipRect) _jg.SetClipRect(_jgs.render, &z);
+            jg_pasar(_jg_reducida[0], &chica, _jg_escena, &en, 0, 0, 255, 255, 255, 255);
+            break;
+        }
+        case 5: case 6: {
+            int pasos = 1;
+            for (double k = t == 5 ? fuerza : 12; k >= 2 && pasos < JG_REDUCIDAS; k /= 2) pasos++;
+            if (fuerza <= 0 || !jg_desenfocar(pasos, t == 6 ? 3 : 0)) break;
+            JgRect de = {z.x / 2, z.y / 2, (z.w + 1) / 2, (z.h + 1) / 2};
+            _jg.SetRenderTarget(_jgs.render, _jg_escena);
+            if (_jg.SetClipRect) _jg.SetClipRect(_jgs.render, &z);
+            /* menos de un píxel de desenfoque: a medias con la de verdad */
+            unsigned char alfa = (unsigned char)(255 * (t == 6 ? fuerza : fuerza < 1 ? fuerza : 1));
+            jg_pasar(_jg_reducida[0], &de, _jg_escena, &z, t == 6 ? 2 : 1, 1, 255, 255, 255, alfa);
+            break;
+        }
+        case 7: {                                          /* el rojo a un lado, el azul al otro */
+            unsigned char negro[4] = {0, 0, 0, 255};
+            jg_pintar(negro);
+            _jg.FillRect(_jgs.render, &z);
+            int d = (int)floor(fuerza + 0.5);
+            for (int k = -1; k <= 1; k++) {
+                JgRect en = {z.x + k * d, z.y, z.w, z.h};
+                if (k && d) {                              /* el hueco que deja en un borde, con su última columna */
+                    JgRect de = {k > 0 ? z.x : z.x + z.w - 1, z.y, 1, z.h}, hueco = {k > 0 ? z.x : z.x + z.w - d, z.y, d, z.h};
+                    jg_pasar(_jg_copia, &de, _jg_escena, &hueco, 2, 0, k < 0 ? 255 : 0, 0, k > 0 ? 255 : 0, 255);
+                }
+                jg_pasar(_jg_copia, &z, _jg_escena, &en, 2, 0, k < 0 ? 255 : 0, k == 0 ? 255 : 0, k > 0 ? 255 : 0, 255);
+            }
+            break;
+        }
+        case 8: {                                          /* las líneas de una tele antigua */
+            unsigned char linea[4] = {0, 0, 0, (unsigned char)(fuerza * 255)};
+            jg_pintar(linea);
+            int s = (int)sep, g = s / 2;
+            for (int f = z.y - z.y % s; f < z.y + z.h; f += s) { JgRect r = {z.x, f + s - g, z.w, g}; _jg.FillRect(_jgs.render, &r); }
+            break;
+        }
+        case 9: {                                          /* los bordes, oscuros */
+            if (!_jg_tex_vineta) {
+                enum { L = 128 };
+                unsigned char *px = malloc(L * L * 4);
+                if (!px) break;
+                for (int f = 0; f < L; f++)
+                    for (int c = 0; c < L; c++) {
+                        double dx = (c + 0.5) / (L / 2.0) - 1, dy = (f + 0.5) / (L / 2.0) - 1, d = (sqrt(dx * dx + dy * dy) - 0.45) / 0.85;
+                        d = d < 0 ? 0 : d > 1 ? 1 : d;
+                        unsigned char *p = px + (f * L + c) * 4;
+                        p[0] = p[1] = p[2] = 255; p[3] = (unsigned char)(255 * d * d * (3 - 2 * d));
+                    }
+                _jg_tex_vineta = jg_textura_rgba(px, L, L);
+                free(px);
+            }
+            if (_jg_tex_vineta) jg_pasar(_jg_tex_vineta, NULL, _jg_escena, &z, 1, 1, col[0], col[1], col[2], (unsigned char)(fuerza * 255));
+            break;
+        }
+    }
+    _jg.SetRenderTarget(_jgs.render, _jg_escena);
+    if (_jg.SetClipRect) _jg.SetClipRect(_jgs.render, NULL);
+    return valor_nulo();
+}
+
+/* deformar(función[, opciones]): un filtro propio. La función recibe un punto de la
+   pantalla y el tiempo, (x, y, t), y devuelve [dx, dy]: cuánto más allá está lo que se
+   verá en él. Con [dx, dy, color], además lo tiñe. Se llama en los puntos de una malla
+   de "columnas" × "filas" (24 × 16); entre ellos, la imagen se estira. */
+typedef struct { Valor *fn; double t; } JgPropio;
+static int jg_def_propia(void *ctx, double *x, double *y, unsigned char c[4]) {
+    JgPropio *p = ctx;
+    Valor *args[3] = {valor_numero(*x), valor_numero(*y), valor_numero(p->t)};
+    Valor *r = interprete_llamar_funcion(p->fn, args, 3);
+    int bien = !hay_error && r;                            /* (los argumentos los libera ella) */
+    if (bien && r->tipo != VAL_NULO) {                     /* nulo: ese punto, como está */
+        Valor **e = r->tipo == VAL_LISTA ? r->lista.elementos : NULL;
+        if (!e || r->lista.cantidad < 2 || r->lista.cantidad > 3 || e[0]->tipo != VAL_NUMERO || e[1]->tipo != VAL_NUMERO) {
+            jg_error("ErrorTipo", "deformar(): la función devuelve [dx, dy] o [dx, dy, color]");
+            bien = 0;
+        } else {
+            if (e[0]->numero - e[0]->numero == 0) *x += e[0]->numero;
+            if (e[1]->numero - e[1]->numero == 0) *y += e[1]->numero;
+            if (r->lista.cantidad == 3) { Valor *arg[1] = {e[2]}; bien = jg_color(arg, 1, 0, c); c[3] = 255; }
+        }
+    }
+    if (r) valor_destruir(r);
+    return bien;
+}
+
+static Valor *fn_jg_deformar(Valor **a, int n) {
+    JG_ABIERTA();
+    if (n < 1 || a[0]->tipo != VAL_FUNCION) return jg_error("ErrorTipo", "deformar() espera una función: funcion(numero x, numero y, numero t): lista { devolver [dx, dy] }");
+    Valor *op = n > 1 && a[1]->tipo != VAL_NULO ? a[1] : NULL;
+    if (op && op->tipo != VAL_DICCIONARIO) return jg_error("ErrorTipo", "deformar(): las opciones van en un diccionario: {\"columnas\": 32}");
+    static const char *const V[] = {"columnas", "filas", "zona", "capa", NULL};
+    if (op && !jg_opciones_validas(op, "deformar", V)) return valor_nulo();
+    double c = 24, f = 16;
+    jg_opcion(op, "columnas", &c);
+    jg_opcion(op, "filas", &f);
+    if (!(c >= 1 && c <= JG_MALLA && f >= 1 && f <= JG_MALLA))
+        return jg_error("ErrorArgumento", "deformar(): \"columnas\" y \"filas\" van de 1 a 128");
+    JgRect z;
+    if (!jg_filtro_zona(op, "deformar", &z)) return valor_nulo();
+    if (jg_diferir(fn_jg_deformar, a, n)) return valor_nulo();
+    jg_cam_soltar();
+    if (z.w <= 0 || z.h <= 0 || !jg_filtro_listo()) return valor_nulo();
+    JgPropio p = {a[0], jg_reloj()};
+    jg_malla(z, (int)c, (int)f, jg_def_propia, &p);
     return valor_nulo();
 }
 
@@ -8738,6 +9373,8 @@ static void cargar_juego(Entorno *entorno) {
         {"dibujar_particulas", fn_jg_dibujar_particulas, 0},
         {"luz",             fn_jg_luz,             -1},
         {"dibujar_luces",   fn_jg_dibujar_luces,   -1},
+        {"filtro",          fn_jg_filtro,          -1},
+        {"deformar",        fn_jg_deformar,        -1},
         {"cubrir",          fn_jg_cubrir,          -1},
         {"tiempo_real",     fn_jg_tiempo_real,      0},
         {"mapa",            fn_jg_mapa,            -1},
@@ -8786,5 +9423,9 @@ static void cargar_juego(Entorno *entorno) {
         {"profundidad", "mapa_profundidad"}, {"dibujar_objeto", "mapa_dibujar_objeto"},
         {"altura", "mapa_altura"}, {"tapa", "mapa_tapa"}, {"velocidad", "mapa_velocidad"}, {NULL, NULL}};
     jg_parte(mod, "fisica", FISICA);
+    static const char *const HUESOS[][2] = {
+        {"crear", "esqueleto"}, {"animar", "animar_esqueleto"}, {"dibujar", "dibujar_esqueleto"},
+        {"punto", "punto_esqueleto"}, {"acabada", "acabada_esqueleto"}, {NULL, NULL}};
     jg_parte(mod, "mapa", MAPA);
+    jg_parte(mod, "huesos", HUESOS);
 }

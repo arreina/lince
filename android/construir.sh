@@ -99,6 +99,7 @@ manifiesto() {
 # un juego hecho aquí lleva el permiso de la red si llama a sistema.conexion()
 PERMISOS=()
 [ "$PLANTILLA" = 0 ] && grep -Eq '\.conexion(_medida)?\(' "$JUEGO" && PERMISOS+=(ACCESS_NETWORK_STATE)
+[ "$PLANTILLA" = 0 ] && grep -Eq '^ *importar "red"' "$JUEGO" && PERMISOS+=(ACCESS_NETWORK_STATE INTERNET)
 manifiesto "$T/AndroidManifest.xml" "${PERMISOS[@]}"
 
 # 4. El .apk: recursos, código, bibliotecas, alinear y firmar
@@ -129,13 +130,17 @@ if [ "$PLANTILLA" = 1 ]; then
 
     # La variante «red» (los juegos que llaman a sistema.conexion()): solo
     # cambia el manifiesto, el del .apk y el del .aab (ver elegir_variante en src/apk.c)
-    V="$T/variantes/red"
-    mkdir -p "$V/aab/base/manifest" "$T/red"
-    manifiesto "$T/red/AndroidManifest.xml" ACCESS_NETWORK_STATE
-    "$BT/aapt2" link -o "$T/red/red.apk" -I "$PLAT/android.jar" --manifest "$T/red/AndroidManifest.xml" "$T/res.zip"
-    "$BT/aapt2" link --proto-format -o "$T/red/proto.apk" -I "$PLAT/android.jar" --manifest "$T/red/AndroidManifest.xml" "$T/res.zip"
-    (cd "$V" && unzip -q -o "$T/red/red.apk" AndroidManifest.xml)
-    (cd "$T/red" && unzip -q -o proto.apk AndroidManifest.xml && mv AndroidManifest.xml "$V/aab/base/manifest/")
+    # y la «internet» (los que importan el módulo red): lo mismo con un permiso más.
+    for v in red internet; do
+        V="$T/variantes/$v"
+        mkdir -p "$V/aab/base/manifest" "$T/$v"
+        if [ "$v" = red ]; then manifiesto "$T/$v/AndroidManifest.xml" ACCESS_NETWORK_STATE
+        else manifiesto "$T/$v/AndroidManifest.xml" ACCESS_NETWORK_STATE INTERNET; fi
+        "$BT/aapt2" link -o "$T/$v/red.apk" -I "$PLAT/android.jar" --manifest "$T/$v/AndroidManifest.xml" "$T/res.zip"
+        "$BT/aapt2" link --proto-format -o "$T/$v/proto.apk" -I "$PLAT/android.jar" --manifest "$T/$v/AndroidManifest.xml" "$T/res.zip"
+        (cd "$V" && unzip -q -o "$T/$v/red.apk" AndroidManifest.xml)
+        (cd "$T/$v" && unzip -q -o proto.apk AndroidManifest.xml && mv AndroidManifest.xml "$V/aab/base/manifest/")
+    done
 
     # Las variantes con bibliotecas de Google (anuncios, compras o las dos):
     # las hace Gradle (android/servicios), que trae las bibliotecas y une los

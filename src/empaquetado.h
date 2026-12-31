@@ -53,6 +53,7 @@ int empaquetado_copiar_propio(const char *salida, const char *quitar, const char
 #define USO_RED      1      /* sistema.conexion() */
 #define USO_ANUNCIOS 2      /* importar "anuncios" */
 #define USO_COMPRAS  4      /* importar "compras" */
+#define USO_INTERNET 8      /* importar "red" */
 int empaquetado_usos(void);
 /* El identificador de la app de AdMob que aparece en el código
    ("ca-app-pub-...~..."), o NULL */

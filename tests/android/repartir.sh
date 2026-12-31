@@ -107,10 +107,10 @@ printf 'importar "juego"\nimportar "sistema"\njuego.abrir("red", 100, 100)\nescr
 HOME="$T" LINCE_ANDROID_PLANTILLA="$PL" "$LINCE" repartir "$T/red.lince" --android -o "$T/red.apk" > "$T/salida8.txt" 2>&1
 HOME="$T" LINCE_ANDROID_PLANTILLA="$PL" "$LINCE" repartir "$T/red.lince" --aab --id org.ejemplo.red -o "$T/red.aab" > "$T/salida9.txt" 2>&1
 tiene_permiso() {       # el manifiesto binario (textos en UTF-8 o UTF-16) o el del .aab (protobuf)
-    python3 - "$1" "$2" <<'PY2'
+    python3 - "$@" <<'PY2'
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1]); d = z.read(sys.argv[2])
-p = "android.permission.ACCESS_NETWORK_STATE"
+p = "android.permission." + (sys.argv[3] if len(sys.argv) > 3 else "ACCESS_NETWORK_STATE")
 sys.exit(0 if p.encode() in d or p.encode("utf-16-le") in d else 1)
 PY2
 }
@@ -118,6 +118,12 @@ tiene_permiso "$T/red.apk" AndroidManifest.xml && ok "2.11: el .apk que usa sist
 tiene_permiso "$T/pong.apk" AndroidManifest.xml && mal "2.11: un juego sin sistema.conexion() lleva el permiso de la red" || ok "2.11: el que no la usa, sin permiso de la red"
 tiene_permiso "$T/red.aab" base/manifest/AndroidManifest.xml && ok "2.11: también en el .aab" || mal "2.11: el .aab sin el permiso de la red"
 tiene_permiso "$T/pong.aab" base/manifest/AndroidManifest.xml && mal "2.11: el .aab sin sistema.conexion() lleva el permiso" || ok "2.11: el .aab que no la usa, sin el permiso"
+printf 'importar "juego"\nimportar "red"\njuego.abrir("enred", 100, 100)\nescribir(red.estado())\n' > "$T/enred.lince"
+HOME="$T" LINCE_ANDROID_PLANTILLA="$PL" "$LINCE" repartir "$T/enred.lince" --android -o "$T/enred.apk" > "$T/salida10.txt" 2>&1
+HOME="$T" LINCE_ANDROID_PLANTILLA="$PL" "$LINCE" repartir "$T/enred.lince" --aab --id org.ejemplo.enred -o "$T/enred.aab" >> "$T/salida10.txt" 2>&1
+tiene_permiso "$T/enred.apk" AndroidManifest.xml INTERNET && ok "el .apk que importa red lleva INTERNET" || { mal "falta INTERNET en el juego en red"; cat "$T/salida10.txt"; }
+tiene_permiso "$T/enred.aab" base/manifest/AndroidManifest.xml INTERNET && ok "y el .aab" || mal "falta INTERNET en el .aab"
+tiene_permiso "$T/red.apk" AndroidManifest.xml INTERNET && mal "el que solo mira la conexión lleva INTERNET" || ok "el que solo mira la conexión, sin INTERNET"
 unzip -l "$T/red.apk" 2>/dev/null | grep -q " variantes/" && mal "2.11: el .apk lleva las variantes de la plantilla" || ok "2.11: sin las variantes de la plantilla"
 if [ -n "$BUNDLETOOL" ] && [ -f "$BUNDLETOOL" ] && command -v java > /dev/null; then
     java -jar "$BUNDLETOOL" validate --bundle="$T/red.aab" > /dev/null 2>&1 && ok "2.11: bundletool da por bueno el .aab con el permiso" || mal "2.11: bundletool no da por bueno el .aab con el permiso"

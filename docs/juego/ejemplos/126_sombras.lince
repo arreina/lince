@@ -1,0 +1,26 @@
+# @seccion: Dibujar
+# @titulo: Sombras
+# @nota: Con `"muros"`, la luz no atraviesa las paredes. Es un mapa de `juego.mapa.crear` (o de Tiled), o una lista de muros: `[x, y, ancho, alto]`, una lista de puntos o cualquier cosa con `x`, `y`, `ancho` y `alto`, como un cuerpo de la física.
+# @nota: Cada luz lleva los suyos: la que no tiene `"muros"` lo atraviesa todo. `"borde"` son los píxeles de la pared que se iluminan (8), para que se vea por dónde va.
+# @fotogramas: 30
+importar "juego"
+importar "matematica"
+
+juego.abrir("Sombras", 480, 270)
+fijo MAPA = juego.mapa.crear([
+    "############",
+    "#..........#",
+    "#..#....#..#",
+    "#..#....#..#",
+    "#.....#....#",
+    "#..........#",
+    "############"], 40)
+mientras juego.abierto() {
+    sea t = juego.tiempo()
+    juego.limpiar([120, 130, 150])
+    juego.mapa.dibujar(MAPA, {"#": [150, 110, 80]})
+    juego.luz(220 + matematica.seno(t) * 60, 100, 300, {"color": [255, 210, 140], "muros": MAPA})
+    juego.luz(90, 215, 220, {"color": [90, 140, 255], "muros": MAPA})
+    juego.dibujar_luces([15, 15, 30])
+    juego.presentar()
+}

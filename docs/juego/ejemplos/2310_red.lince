@@ -1,0 +1,24 @@
+# @seccion: Juego en red
+# @titulo: Una partida en red
+# @nota: El módulo `red` junta de 2 a 16 jugadores. Uno crea la partida (`red.crear`) y los demás se unen (`red.unirse`), con su dirección o buscándola en la misma wifi con `red.buscar`. En cada fotograma se recoge lo que ha llegado con `red.recibir()`, hasta que da `nulo`.
+# @nota: Aquí uno solo crea la partida y espera. El ejemplo entero, para jugar varios, es `examples/16_en_red.lince`. No hay servidor de Lince ni cifrado: por internet, quien crea la partida tiene que abrir el puerto en su router.
+# @fotogramas: 20
+importar "juego"
+importar "red"
+
+juego.abrir("En red", 320, 180, {"escala": 2})
+sea gente = ["Ana"]
+red.crear(45871, {"nombre": "Ana", "juego": "ejemplo 1", "visible": falso})
+mientras juego.abierto() {
+    sea s = red.recibir()
+    mientras s != nulo {                                                  # todo lo que ha llegado
+        si s["tipo"] == "entra" { gente.agregar(s["nombre"]) }
+        si s["tipo"] == "mensaje" { escribir("{s["de"]}: {s["datos"]}") }       # lo que envió con red.enviar(...)
+        s = red.recibir()
+    }
+    juego.limpiar([25, 30, 50])
+    juego.texto("ESPERANDO JUGADORES", 160, 60, {"escala": 2, "alinear": "centro"})
+    juego.texto("{red.estado()}: {gente.longitud()} de 4", 160, 90, {"alinear": "centro"})
+    juego.presentar()
+}
+red.cerrar()

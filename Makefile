@@ -3,7 +3,7 @@
 CC      = gcc
 CFLAGS  = -Wall -Wextra -O2 -Wno-maybe-uninitialized -Wno-format-truncation -Wno-stringop-truncation
 LDFLAGS = -lm
-SRC     = src/main.c src/lexer.c src/parser.c src/interprete.c src/modulos.c src/repl.c src/paquetes.c src/lsp.c src/empaquetado.c src/depurador.c src/ogg.c src/recarga.c src/imagen.c src/repartir.c src/nuevo.c src/letra.c src/corrutina.c src/android.c src/firmar.c src/apk.c src/tiled.c src/revisor.c src/formatear.c src/documentar.c src/probar.c src/zstd.c src/migrar.c src/escritorio.c src/servicios.c src/comprobar.c src/permisos.c src/guia.c
+SRC     = src/main.c src/lexer.c src/parser.c src/interprete.c src/modulos.c src/repl.c src/paquetes.c src/lsp.c src/empaquetado.c src/depurador.c src/ogg.c src/recarga.c src/imagen.c src/repartir.c src/nuevo.c src/letra.c src/corrutina.c src/android.c src/firmar.c src/apk.c src/tiled.c src/revisor.c src/formatear.c src/documentar.c src/probar.c src/zstd.c src/migrar.c src/escritorio.c src/servicios.c src/comprobar.c src/permisos.c src/guia.c src/red.c
 
 # ── Detección de plataforma ───────────────
 UNAME := $(shell uname 2>/dev/null || echo Windows)
@@ -12,7 +12,7 @@ ifeq ($(OS),Windows_NT)
     BIN     = lince.exe
     # el icono (src/recursos/lince.rc) y lo que usan el instalador y los accesos directos
     RES     = lince_res.o
-    LDFLAGS += -lole32 -luuid
+    LDFLAGS += -lole32 -luuid -lws2_32
 else ifeq ($(UNAME),Darwin)
     BIN     = lince
     LDFLAGS += -ldl -lpthread
@@ -38,7 +38,7 @@ MINGW ?= x86_64-w64-mingw32-gcc
 WINDRES ?= $(patsubst %gcc,%windres,$(MINGW))
 windows: $(SRC) src/juego.h src/icono_lince.h src/recursos/lince.ico src/recursos/lince.manifest
 	$(WINDRES) src/recursos/lince.rc -O coff -o lince_res_cruzado.o
-	$(MINGW) $(CFLAGS) -o lince.exe $(SRC) lince_res_cruzado.o -lm -lole32 -luuid
+	$(MINGW) $(CFLAGS) -o lince.exe $(SRC) lince_res_cruzado.o -lm -lole32 -luuid -lws2_32
 	$(RM) lince_res_cruzado.o
 	@echo "✅ lince.exe compilado para Windows"
 
@@ -107,6 +107,7 @@ test-asan: debug
 	@bash -c '$(ASAN_ENV) bash tests/depurador/smoke.sh ./lince_debug'
 	@bash -c '$(ASAN_ENV) bash tests/depurador/ide.sh ./lince_debug'
 	@bash -c '$(ASAN_ENV) bash tests/juego/smoke.sh ./lince_debug'
+	@bash -c '$(ASAN_ENV) bash tests/red/probar.sh ./lince_debug'
 	@bash -c '$(ASAN_ENV) bash tests/juego/ejemplos.sh ./lince_debug 400'
 
 # Servidor de lenguaje ('lince lsp'): habla el protocolo de verdad.
@@ -129,6 +130,7 @@ test-todo: test test-compilador test-ejemplos test-lsp test-herramientas test-ed
 
 test-juego: $(BIN)
 	@bash tests/juego/smoke.sh ./$(BIN)
+	@bash tests/red/probar.sh ./$(BIN)
 
 # lince repartir para el escritorio (con LINCE_WINDOWS=carpeta, también el de Windows)
 test-escritorio: $(BIN)
