@@ -41,9 +41,13 @@ filas = b"".join(b"\x00" + b"\xff\x00\x00\xff" * 8 for _ in range(6))
 open("rojo.png", "wb").write(b"\x89PNG\r\n\x1a\n" + bloque(b"IHDR", struct.pack(">IIBBBBB", 8, 6, 8, 6, 0, 0, 0))
                              + bloque(b"IDAT", zlib.compress(filas)) + bloque(b"IEND", b""))
 PY
+cp rojo.png pieza.png
+echo '{"huesos": {"a": {"x": 7}}, "piezas": [{"hueso": "a", "imagen": "pieza.png"}]}' > muneco.json
 cat > mini.lince <<'EOF2'
 importar "juego"
 juego.abrir("Mini", 40, 30)
+sea e = juego.huesos.crear("muneco.json")
+escribir("huesos {juego.huesos.punto(e, "a", 0, 0)[0]}")
 sea img = juego.imagen("rojo.png")
 escribir("imagen " + a_texto(img["ancho"]) + "x" + a_texto(img["alto"]))
 juego.salir()
@@ -68,9 +72,10 @@ z.extractall("fuera")
 if exe == "mini": os.chmod("fuera/" + carpeta + "/mini", 0o755)
 print("sdl:", any("SDL2" in n for n in nombres))
 PY
-rm rojo.png                          # la imagen va dentro del ejecutable
+rm rojo.png pieza.png muneco.json                          # la imagen va dentro del ejecutable
 if ldconfig -p 2>/dev/null | grep -q "libSDL2-2.0.so.0" || [ "$exe" = "mini.exe" ]; then
     salida="$(cd fuera/"${zip%.zip}" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_FOTOGRAMAS=3 ./"$exe" 2>&1)"
     echo "$salida" | grep -qx "imagen 8x6" || { echo "❌ repartir: el juego descomprimido no funciona"; echo "$salida"; exit 1; }
+    echo "$salida" | grep -qx "huesos 7" || { echo "❌ repartir: el personaje de huesos no va dentro"; echo "$salida"; exit 1; }
 fi
 echo "✅ repartir: carpeta y .zip con el juego, la imagen y SDL2"

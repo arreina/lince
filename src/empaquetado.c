@@ -222,6 +222,44 @@ static void anadir_de_mapa(const char *ruta) {
     if (anadir_extra(ruta)) printf("   + %s\n", sin_punto(ruta));
 }
 
+/* Los tipos de archivo que van dentro con solo nombrarlos. Un .txt o un .json no:
+   puede ser un archivo que el juego escribe (récords), y empaquetado taparía la
+   versión del disco. */
+static int es_medio(const char *ext) {
+    static const char *const MEDIOS[] = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga", ".wav", ".ogg", ".ttf", ".otf",
+                                          ".tmx", ".tmj", NULL };
+    for (int k = 0; MEDIOS[k]; k++) {
+        const char *a = ext, *b = MEDIOS[k];
+        while (*a && *b && (*a | 32) == *b) { a++; b++; }
+        if (!*a && !*b) return 1;
+    }
+    return 0;
+}
+
+/* Un .json que es un personaje de huesos (juego.huesos.crear) sí va dentro, con
+   las imágenes de sus piezas: tiene que tener "huesos" y "piezas". */
+static void anadir_huesos(const char *ruta) {
+    struct stat st;
+    if (ya_esta(sin_punto(ruta)) || stat(ruta, &st) != 0 || (st.st_mode & S_IFDIR) || st.st_size > 8 * 1024 * 1024) return;
+    size_t largo = 0;
+    char *t = interprete_leer_bytes(ruta, &largo);
+    if (!t) return;
+    if (strlen(t) == largo && strstr(t, "\"huesos\"") && strstr(t, "\"piezas\"") && anadir_extra(ruta)) {
+        printf("   + %s\n", sin_punto(ruta));
+        for (char *p = strchr(t, '"'); p; p = strchr(p, '"')) {      /* cada texto del .json */
+            char *ini = ++p;
+            while (*p && *p != '"') p += *p == '\\' && p[1] ? 2 : 1;
+            if (!*p) break;
+            *p++ = '\0';
+            const char *ext = strrchr(ini, '.');
+            if (!ext || !es_medio(ext) || ya_esta(sin_punto(ini))) continue;
+            if (stat(ini, &st) != 0) fprintf(stderr, "⚠  '%s' necesita '%s', que no existe aquí: no va dentro.\n", ruta, ini);
+            else if (anadir_extra(ini)) printf("   + %s\n", sin_punto(ini));
+        }
+    }
+    free(t);
+}
+
 /* Valida la sintaxis (el parser termina el proceso si hay un error) y recorre
    los 'importar' de 'codigo', añadiendo cada archivo que encuentra. 'actual' es
    el fichero desde el que se resuelven los './x'. */
@@ -246,11 +284,7 @@ static void recoger(const char *codigo, const char *actual) {
     Token  *tok = lexer_tokenizar(lx, &cnt);
     Parser *pa  = parser_crear(tok, cnt);
     parser_parsear(pa);
-    /* Imágenes, sonidos y fuentes nombrados en el código: van dentro sin --incluir.
-       Sólo estos tipos: un .txt o un .json puede ser un archivo que el juego
-       escribe (récords), y empaquetado taparía la versión del disco. */
-    static const char *const MEDIOS[] = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga", ".wav", ".ogg", ".ttf", ".otf",
-                                          ".tmx", ".tmj", NULL };
+    /* Imágenes, sonidos y fuentes nombrados en el código: van dentro sin --incluir. */
     for (int i = 0; i < cnt; i++) {
         /* lo que pide permisos o bibliotecas en Android */
         if (tok[i].tipo == TOK_IDENTIFICADOR && tok[i].valor && i > 0 && tok[i - 1].tipo == TOK_PUNTO &&
@@ -277,13 +311,8 @@ static void recoger(const char *codigo, const char *actual) {
         if (tok[i].tipo != TOK_TEXTO || !tok[i].valor) continue;
         const char *v = tok[i].valor, *ext = strrchr(v, '.');
         if (!ext || strchr(ext, '/')) continue;
-        int medio = 0;
-        for (int k = 0; MEDIOS[k]; k++) {
-            const char *a = ext, *b = MEDIOS[k];
-            while (*a && *b && (*a | 32) == *b) { a++; b++; }
-            if (!*a && !*b) medio = 1;
-        }
-        if (!medio || ya_esta(sin_punto(v))) continue;
+        if (!strcmp(ext, ".json")) { anadir_huesos(v); continue; }
+        if (!es_medio(ext) || ya_esta(sin_punto(v))) continue;
         struct stat st;
         if (stat(v, &st) != 0 || (st.st_mode & S_IFDIR)) {
             fprintf(stderr, "⚠  '%s' aparece en el código pero no existe aquí: no va dentro.\n", v);
