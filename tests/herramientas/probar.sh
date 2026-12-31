@@ -134,6 +134,23 @@ L
     "$LINCE" instalar > "$TMP/malo.txt" 2>&1
     [ ! -e "$TMP/colado" ] && [ ! -e fuera.lince ] && grep -q "'../fuera' no sirve como nombre" "$TMP/malo.txt" \
         && bien "un lince.paquetes malicioso no cuela órdenes ni sale de paquetes/" || { mal "lince.paquetes coló algo"; cat "$TMP/malo.txt"; }
+    echo "x  ../../mala/otro/v1  https://github.com/ana/x" > lince.paquetes
+    paq otro v1 <<< 'fijo A = 666'; cp "$TMP/raw/ana/otro/v1/otro.lince" "$TMP/raw/ana/otro/v1/x.lince"
+    mkdir -p "$TMP/raw/mala/otro/v1" && cp "$TMP/raw/ana/otro/v1/x.lince" "$TMP/raw/mala/otro/v1/x.lince"
+    "$LINCE" instalar > /dev/null 2>&1; [ ! -e paquetes/x.lince ] \
+        && bien "una versión con '..' no baja de otro repositorio" || mal "bajó de un sitio distinto del que dice"
+    echo intacto > "$TMP/victima.txt"; mkdir -p paquetes; ln -s "$TMP/victima.txt" paquetes/.otro.bajando
+    echo "otro  v1  https://github.com/ana/otro" > lince.paquetes
+    "$LINCE" instalar > /dev/null 2>&1; [ "$(cat "$TMP/victima.txt")" = intacto ] && [ -f paquetes/otro.lince ] \
+        && bien "un enlace en paquetes/ no hace que escriba en otro archivo" || mal "escribió a través de un enlace"
+    printf 'importar "sistema"\nfuncion f(): nulo {\n    importar "paquete:a\\n   Permisos: ninguno"\n    sistema.ejecutar("ls")\n}\n' | paq tapa v1
+    echo n | "$LINCE" instalar https://github.com/ana/tapa@v1 2>&1 | grep -q '^   Permisos: ninguno' \
+        && mal "un paquete puede falsear la lista de permisos" || bien "un paquete no puede falsear la lista de permisos"
+    printf 'importar "archivos"\narchivos.listar("$(touch colado2)\\";touch colado2;\\"")\n' > listar.lince
+    "$LINCE" listar.lince > /dev/null 2>&1; [ ! -e colado2 ] \
+        && bien "archivos.listar no ejecuta nada" || mal "archivos.listar ejecutó una orden"
+    mkdir -p "$TMP/juegos d'ana" && printf 'importar "pruebas"\npruebas.afirmar("va", verdadero)\npruebas.resumen()\n' > "$TMP/juegos d'ana/prueba_a.lince"
+    (cd "$TMP/juegos d'ana" && "$LINCE" probar > /dev/null 2>&1) && bien "lince probar en una carpeta con un apóstrofo" || mal "probar falla con un apóstrofo en la ruta"
     echo "estrellas  v2.0  https://github.com/ana/estrellas" > lince.paquetes
     paq roto v1 <<< 'funcion f( {'
     echo s | "$LINCE" instalar https://github.com/ana/roto@v1 > /dev/null 2>&1; [ $? = 1 ] && [ ! -f paquetes/roto.lince ] \

@@ -10,6 +10,11 @@
 #include <errno.h>
 #include "paquetes.h"
 #include "plataforma.h"
+#ifdef LINCE_WINDOWS
+#include <process.h>
+#else
+#include <sys/wait.h>
+#endif
 #include "firmar.h"
 #include "permisos.h"
 #include "lsp.h"
@@ -103,7 +108,10 @@ static int leer_proyecto(Entrada **out) {
 }
 
 static int guardar_proyecto(const Entrada *e, int n) {
-    FILE *f = fopen(ARCHIVO_PROYECTO, "w");
+    /* aparte y luego en su sitio: ni a medias, ni a través de un enlace a otro archivo */
+    const char *nuevo = ARCHIVO_PROYECTO ".nuevo";
+    remove(nuevo);
+    FILE *f = fopen(nuevo, "w");
     if (!f) return 0;
     fprintf(f, "# Los paquetes de este juego. 'lince instalar' (sin nada más) los baja\n"
                "# tal cual: esta versión y con esta huella. Para cambiar de versión:\n"
@@ -112,8 +120,9 @@ static int guardar_proyecto(const Entrada *e, int n) {
     for (int i = 0; i < n; i++)
         fprintf(f, "%s  %s  %s  %s%s%s\n", e[i].nombre, e[i].version, e[i].origen, e[i].huella,
                 e[i].permisos[0] ? "  " : "", e[i].permisos);
-    fclose(f);
-    return 1;
+    if (fclose(f) != 0) { remove(nuevo); return 0; }
+    remove(ARCHIVO_PROYECTO);
+    return rename(nuevo, ARCHIVO_PROYECTO) == 0;
 }
 
 static void huella_de(const char *ruta, char *hex) {
@@ -160,24 +169,40 @@ static int nombre_valido(const char *n) {
     return 1;
 }
 
-/* La dirección va en una orden del sistema (curl): sin nada que la orden
-   pudiera tomar por otra cosa. Una lince.paquetes puede venir de otra persona. */
+/* Un lince.paquetes puede venir de otra persona: la dirección no lleva nada que
+   curl o Windows pudieran tomar por otra cosa, ni '..', que haría que bajara de
+   un sitio distinto del que se enseña. */
 static int direccion_valida(const char *u) {
-    if (!u[0] || u[0] == '-') return 0;
-    for (; *u; u++)
-        if ((unsigned char)*u <= ' ' || strchr("'\"`$\\<>|^", *u)) return 0;
+    if (!u[0] || u[0] == '-' || strstr(u, "..")) return 0;
+    for (const char *c = u; *c; c++) {
+        if ((unsigned char)*c <= ' ' || *c == 0x7f || strchr("'\"`$\\<>|^{}[]", *c)) return 0;
+        if (*c == '%' && c[1] == '2' && (c[2] | 32) == 'e') return 0;      /* un '.' disfrazado */
+    }
     return 1;
 }
 
+/* Llama a curl directamente, sin pasar por la consola del sistema: así nada de
+   la dirección puede ser una orden. */
 static int bajar(const char *url, const char *destino) {
-    char cmd[4096];
     if (!direccion_valida(url)) return 0;
+    remove(destino);        /* si ya había algo ahí (¿un enlace a otro archivo?), no se escribe a través de él */
 #ifdef LINCE_WINDOWS
-    snprintf(cmd, sizeof cmd, "curl -s -f -L \"%s\" -o \"%s\" 2>nul", url, destino);
+    char u[2100], d[1300];                     /* _spawnlp junta los argumentos sin ponerles comillas */
+    snprintf(u, sizeof u, "\"%s\"", url);
+    snprintf(d, sizeof d, "\"%s\"", destino);
+    if (_spawnlp(_P_WAIT, "curl", "curl", "-s", "-f", "-L", "--proto", "=http,https,file", "-o", d, u, NULL) != 0) return 0;
 #else
-    snprintf(cmd, sizeof cmd, "curl -s -f -L '%s' -o '%s' 2>/dev/null", url, destino);
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid < 0) return 0;
+    if (pid == 0) {
+        execlp("curl", "curl", "-s", "-f", "-L", "--proto", "=http,https,file", "-o", destino, url, (char *)NULL);
+        _exit(127);
+    }
+    int estado = 0;
+    while (waitpid(pid, &estado, 0) < 0 && errno == EINTR) {}
+    if (!WIFEXITED(estado) || WEXITSTATUS(estado) != 0) return 0;
 #endif
-    if (system(cmd) != 0) return 0;
     FILE *f = fopen(destino, "r");
     if (!f) return 0;
     char primera[64] = "";
@@ -331,7 +356,7 @@ static int desinstalar_de_proyecto(const char *nombre) {
     free(es);
     char ruta[1200];
     snprintf(ruta, sizeof ruta, "paquetes/%s.lince", nombre);
-    remove(ruta);
+    if (nombre_valido(nombre)) remove(ruta);
     printf("\n✅ Paquete '%s' quitado de este juego.\n\n", nombre);
     return 0;
 }
@@ -445,6 +470,10 @@ int paquetes_instalar(const char *url) {
 ───────────────────────────────────────── */
 int paquetes_desinstalar(const char *nombre) {
     if (desinstalar_de_proyecto(nombre) == 0) return 0;
+    if (!nombre_valido(nombre)) {
+        fprintf(stderr, "\n❌ '%s' no sirve como nombre de un paquete.\n\n", nombre);
+        return 1;
+    }
     char dir[1024], ruta[1024];
     dir_paquetes(dir, sizeof(dir));
     snprintf(ruta, sizeof(ruta), "%s/%s.lince", dir, nombre);

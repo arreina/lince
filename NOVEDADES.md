@@ -18,8 +18,13 @@ Para programar en Lince con una IA, y para instalar paquetes sabiendo qué hacen
 - **Permisos de los paquetes**: `lince instalar` dice, antes de instalar, si el paquete ejecuta
   programas, toca archivos o el entorno, enseña anuncios o hace compras, y en qué línea. Se apunta en
   `lince.paquetes`. La pregunta sale ahora después de bajarlo, no antes.
-- **Arreglado (seguridad): un `lince.paquetes` de otra persona podía ejecutar órdenes** en el ordenador
-  al hacer `lince instalar`, con una dirección preparada para ello, o escribir fuera de `paquetes/`.
+- **Seguridad: actualiza antes de usar `lince instalar` en un juego de otra persona.** Un
+  `lince.paquetes` preparado para ello podía ejecutar órdenes en tu ordenador, escribir fuera de
+  `paquetes/` o bajar de un sitio distinto del que decía. Ahora Lince llama a `curl` directamente, sin
+  pasar por la consola del sistema, y comprueba nombres y direcciones.
+- **Arreglado:** `archivos.listar` tampoco pasa ya por la consola: con comillas o `$` en la ruta podía
+  ejecutar una orden. Y `lince probar` y las capturas de `lince repartir` fallaban en una carpeta con un
+  apóstrofo.
 
 ## 2.13.1
 

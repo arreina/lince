@@ -145,6 +145,12 @@ int permisos_de_texto(const char *texto) {
     return r ? r : -1;
 }
 
+/* El nombre lo escribe el autor del paquete: sin saltos de línea ni códigos de la
+   terminal, que podrían tapar o falsear lo que se está preguntando */
+static void escribir_seguro(const char *s) {
+    for (; *s; s++) putchar((unsigned char)*s < 0x20 || *s == 0x7f ? '?' : *s);
+}
+
 void permisos_contar(const Permisos *p) {
     if (!p->permisos) printf("   Permisos: ninguno especial (no toca nada fuera del juego)\n");
     else {
@@ -153,5 +159,9 @@ void permisos_contar(const Permisos *p) {
             if (p->permisos & (1 << i)) printf("      - %s   (%s)\n", QUE_ES[i], p->porque[i]);
     }
     for (int i = 0; i < p->notros; i++)
-        printf("   Usa además '%s', que va aparte: esto no dice lo que hace.\n", p->otros[i]);
+    {
+        printf("   Usa además '");
+        escribir_seguro(p->otros[i]);
+        printf("', que va aparte: esto no dice lo que hace.\n");
+    }
 }

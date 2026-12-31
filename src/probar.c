@@ -20,6 +20,7 @@
 #include "parser.h"
 #include "empaquetado.h"
 #include "probar.h"
+#include "plataforma.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <process.h>
@@ -123,7 +124,9 @@ static int ejecutar(const char *exe, const char *prueba, const char *salida) {
     snprintf(cmd, sizeof cmd, "\"\"%s\" \"%s\" > \"%s\" 2>&1\"", exe, prueba, salida);
     return system(cmd);
 #else
-    snprintf(cmd, sizeof cmd, "'%s' '%s' > '%s' 2>&1 < /dev/null", exe, prueba, salida);
+    char a[2600], b[2600], c[2600];
+    snprintf(cmd, sizeof cmd, "%s %s > %s 2>&1 < /dev/null", lince_comillas(exe, a, sizeof a),
+             lince_comillas(prueba, b, sizeof b), lince_comillas(salida, c, sizeof c));
     int r = system(cmd);
     return r == -1 ? 1 : WIFEXITED(r) ? WEXITSTATUS(r) : 1;
 #endif

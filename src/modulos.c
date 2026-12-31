@@ -26,6 +26,9 @@
 #include "modulos.h"
 #include "empaquetado.h"
 #include "plataforma.h"
+#ifndef _WIN32
+#include <dirent.h>
+#endif
 
 /* Función del entorno — declaración externa */
 
@@ -845,25 +848,55 @@ static Valor *fn_arc_mover(Valor **a, int n) {
     return valor_booleano(rename(a[0]->texto, a[1]->texto) == 0);
 }
 
+/* Por orden alfabético, el mismo que el de ordenar() */
+static int comparar_nombres(const void *x, const void *y) {
+    return texto_comparar(*(char *const *)x, *(char *const *)y);
+}
+
 static Valor *fn_arc_listar(Valor **a, int n) {
     (void)n;
     if (a[0]->tipo != VAL_TEXTO) return valor_lista_crear();
-    char cmd[1024];
+    /* Sin pasar por la consola: un nombre con comillas o '$' no es una orden */
+    char **nombres = NULL;
+    int cuantos = 0;
 #ifdef LINCE_WINDOWS
-    snprintf(cmd, sizeof(cmd), "dir /b \"%s\" 2>nul", a[0]->texto);
-#else
-    snprintf(cmd, sizeof(cmd), "ls \"%s\" 2>/dev/null", a[0]->texto);
-#endif
-    FILE *proc = popen(cmd, "r");
-    if (!proc) return valor_lista_crear();
-    Valor *lista = valor_lista_crear();
-    char linea[1024];
-    while (fgets(linea, sizeof(linea), proc)) {
-        linea[strcspn(linea, "\n\r")] = '\0';
-        if (strlen(linea) > 0)
-            lista_agregar(lista, valor_texto(linea));
+    char patron[1100];
+    DWORD at = GetFileAttributesA(a[0]->texto);
+    int es_carpeta = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
+    snprintf(patron, sizeof patron, es_carpeta ? "%s\\*" : "%s", a[0]->texto);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = a[0]->texto[0] ? FindFirstFileA(patron, &fd) : INVALID_HANDLE_VALUE;
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, "..") || (fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN)) continue;
+            nombres = realloc(nombres, sizeof(char *) * (size_t)(cuantos + 1));
+            nombres[cuantos++] = strdup(fd.cFileName);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
     }
-    pclose(proc);
+#else
+    DIR *carpeta = opendir(a[0]->texto);
+    struct stat st;
+    if (carpeta) {
+        struct dirent *en;
+        while ((en = readdir(carpeta))) {
+            if (en->d_name[0] == '.') continue;          /* los ocultos no salen, como siempre */
+            nombres = realloc(nombres, sizeof(char *) * (size_t)(cuantos + 1));
+            nombres[cuantos++] = strdup(en->d_name);
+        }
+        closedir(carpeta);
+    } else if (a[0]->texto[0] && stat(a[0]->texto, &st) == 0 && !S_ISDIR(st.st_mode)) {
+        nombres = malloc(sizeof(char *));
+        nombres[cuantos++] = strdup(a[0]->texto);
+    }
+#endif
+    if (cuantos > 1) qsort(nombres, (size_t)cuantos, sizeof(char *), comparar_nombres);
+    Valor *lista = valor_lista_crear();
+    for (int i = 0; i < cuantos; i++) {
+        lista_agregar(lista, valor_texto(nombres[i]));
+        free(nombres[i]);
+    }
+    free(nombres);
     /* y, en un juego compilado, lo que lleva dentro en esa carpeta */
     char dir[1024];
     const char *d = a[0]->texto;
