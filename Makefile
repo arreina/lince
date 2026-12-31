@@ -3,7 +3,7 @@
 CC      = gcc
 CFLAGS  = -Wall -Wextra -O2 -Wno-maybe-uninitialized -Wno-format-truncation -Wno-stringop-truncation
 LDFLAGS = -lm
-SRC     = src/main.c src/lexer.c src/parser.c src/interprete.c src/modulos.c src/repl.c src/paquetes.c src/lsp.c src/empaquetado.c src/depurador.c src/ogg.c src/recarga.c src/imagen.c src/repartir.c src/nuevo.c src/letra.c src/corrutina.c src/android.c src/firmar.c src/apk.c src/tiled.c src/revisor.c src/formatear.c src/documentar.c src/probar.c src/zstd.c src/migrar.c src/escritorio.c src/servicios.c
+SRC     = src/main.c src/lexer.c src/parser.c src/interprete.c src/modulos.c src/repl.c src/paquetes.c src/lsp.c src/empaquetado.c src/depurador.c src/ogg.c src/recarga.c src/imagen.c src/repartir.c src/nuevo.c src/letra.c src/corrutina.c src/android.c src/firmar.c src/apk.c src/tiled.c src/revisor.c src/formatear.c src/documentar.c src/probar.c src/zstd.c src/migrar.c src/escritorio.c src/servicios.c src/comprobar.c src/permisos.c src/guia.c
 
 # ── Detección de plataforma ───────────────
 UNAME := $(shell uname 2>/dev/null || echo Windows)
@@ -28,7 +28,7 @@ all: $(BIN)
 lince_res.o: src/recursos/lince.rc src/recursos/lince.ico src/recursos/lince.manifest
 	windres src/recursos/lince.rc -O coff -o $@
 
-$(BIN): $(SRC) $(RES) src/version.h src/corrutina.h src/juego.h src/ogg.h src/imagen.h src/letra.h src/biblioteca_juego.h src/icono_lince.h
+$(BIN): $(SRC) $(RES) src/version.h src/corrutina.h src/juego.h src/ogg.h src/imagen.h src/letra.h src/biblioteca_juego.h src/texto_guia.h src/texto_especificacion.h src/icono_lince.h
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC) $(RES) $(LDFLAGS)
 	@echo "✅ Lince compilado — usa: ./$(BIN) archivo.lince"
 

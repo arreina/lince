@@ -2390,8 +2390,8 @@ Se baja a la carpeta `paquetes/` del juego y se apunta en `lince.paquetes` (en l
 ejecuta), con su versión, de dónde viene y su huella (SHA-256):
 
 ```
-# nombre  versión  origen  huella (SHA-256)
-estrellas  v1.2  https://github.com/usuario/estrellas  018569e24204…
+# nombre  versión  origen  huella (SHA-256)  permisos
+estrellas  v1.2  https://github.com/usuario/estrellas  018569e24204…  ninguno
 ```
 
 `lince instalar` sin nada más baja exactamente lo que dice ese archivo; si lo que llega no tiene la
@@ -2399,6 +2399,33 @@ misma huella (el autor cambió esa versión), no lo instala y lo dice. Para camb
 instala otra vez con la nueva. Si hay un `lince.paquetes` en la carpeta, `lince instalar <url>`
 también instala para el juego (con la versión que ya tenía apuntada, o la rama `main`). `lince
 listar` enseña también los del juego, y `lince desinstalar` los quita de los dos sitios.
+
+### Permisos de los paquetes
+
+Un paquete es código de otra persona, y al importarlo puede hacer lo mismo que el juego. Antes de
+instalarlo, `lince instalar` mira su código sin ejecutarlo y dice qué puede tocar fuera del juego y en
+qué línea:
+
+```
+   ⚠️  Este paquete puede:
+      - ejecutar programas de tu ordenador   (línea 12: sistema.ejecutar)
+      - leer, escribir o borrar archivos   (línea 20: archivos.escribir)
+
+¿Instalar? [s/N]
+```
+
+| Permiso | Lo pide |
+|---|---|
+| `programas` | `sistema.ejecutar`, `sistema.proceso` y `juego.jugar` |
+| `archivos` | el módulo `archivos`, `bytes.leer` y `bytes.escribir`, y `captura`, `guardar_imagen`, `guardar_sonido` e `igual_que_antes` de `juego` |
+| `entorno` | `sistema.entorno` y `sistema.establecer_entorno` |
+| `anuncios` · `compras` | esos módulos |
+
+Si el paquete usa un módulo de una forma que no se puede seguir (lo guarda en una variable, lo pasa a
+una función), cuenta como si pidiera todo lo de ese módulo. Lo aceptado se apunta en `lince.paquetes`,
+detrás de la huella; `lince instalar` sin nada no pone un paquete que pida más, y `lince listar` lo
+enseña. Es para decidir con conocimiento, **no una jaula**: una vez instalado, nada le impide hacer lo
+que pide su código. Si un paquete importa otro, lo dice, pero cada uno se mira por separado.
 
 `importar "paquete:nombre"` busca primero en la carpeta `paquetes/` que hay junto al programa, luego
 en la de la carpeta de trabajo y luego en `~/.lince/paquetes/`.
@@ -2525,6 +2552,20 @@ unos 70.
 lo que casi seguro es un descuido. El editor (con `lince lsp`) enseña lo mismo mientras se escribe,
 subrayado en amarillo. Son avisos, no errores: el programa se ejecuta igual.
 
+Es un **error** (y sale con 1) lo que impide que arranque: la sintaxis, también la de los archivos que
+importa y los que importan ellos, y un `importar` que no encuentra lo que busca. Con avisos sale con 0,
+salvo con `--estricto`:
+
+```bash
+lince comprobar juego.lince              # los errores impiden arrancar; los avisos, no
+lince comprobar --estricto juego.lince   # sale con 1 si hay algún aviso (para la CI o una IA)
+lince comprobar --json juego.lince       # lo mismo, para que lo lea otro programa
+```
+
+Con `--json` escribe `{"archivo", "ok", "errores", "avisos", "problemas"}`. Cada problema lleva `tipo`
+(`"error"` o `"aviso"`), `archivo`, `linea` y `mensaje`, y los de sintaxis también `columna` (desde 1) y
+`ancho`. De los archivos importados solo se mira la sintaxis: para ver sus avisos se comprueban aparte.
+
 ```
 ⚠️  Aviso en línea 12: No hay nada llamado 'vda'. ¿Querías decir 'vida'?
 ```
@@ -2546,6 +2587,22 @@ El tipo de una expresión solo se conoce cuando no hay duda (un literal, una var
 parámetro con tipo, lo que devuelve una función con tipo, `Clase(...)`); si no se sabe, no se
 avisa. Los miembros de una clase se comprueban si la clase y sus antecesoras están en el mismo
 archivo, y cuentan también los campos que se crean con `objeto.campo = ...` en cualquier sitio.
+
+---
+
+## La guía (`lince guia`)
+
+```bash
+lince guia                   # cómo se programa en Lince: corta, para quien ya sabe programar (o una IA)
+lince guia temas             # los temas de esta especificación
+lince guia tareas            # un tema entero
+lince guia juego             # las funciones de un módulo
+lince guia juego.colision    # una función
+```
+
+Va dentro de Lince: sin internet y siempre la de la versión instalada. `lince nuevo` deja además en la
+carpeta del juego un `AGENTS.md`, que es lo primero que leen los asistentes de IA: les dice que lean la
+guía y cómo comprobar lo que hacen.
 
 ---
 

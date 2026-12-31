@@ -24,6 +24,8 @@
 #include "documentar.h"
 #include "probar.h"
 #include "migrar.h"
+#include "comprobar.h"
+#include "guia.h"
 #include "version.h"
 
 static char *leer_archivo(const char *ruta) {
@@ -58,6 +60,9 @@ static void mostrar_ayuda(void) {
     printf("  lince repartir <juego.lince> --android   El .apk para instalarlo en un móvil Android\n");
     printf("  lince repartir <juego.lince> --aab       El .aab para publicarlo en Google Play\n");
     printf("  lince comprobar <archivo.lince>          Sin ejecutar: la sintaxis, y avisos de descuidos\n");
+    printf("                                           (--estricto: sale con 1 si hay avisos; --json: para programas)\n");
+    printf("  lince guia [tema]                        Cómo se programa en Lince (también para una IA) y la\n");
+    printf("                                           ayuda de cada cosa: lince guia juego.colision\n");
     printf("  lince probar [carpeta] [--aceptar]       Las pruebas (prueba_*.lince) y su cobertura\n");
     printf("  lince formatear <archivo.lince>...       Deja el código con el estilo de Lince\n");
     printf("  lince migrar [--comprobar] <archivo o carpeta>...  Pasa el código a la forma de la 2.0\n");
@@ -203,19 +208,11 @@ int main(int argc, char *argv[]) {
         return depurador_ejecutar(argv[2 + ide], argc - 3 - ide, argv + 3 + ide, ide);
     }
 
-    /* Comprobar la sintaxis sin ejecutar: 'lince comprobar archivo.lince' */
-    if (strcmp(cmd, "comprobar") == 0) {
-        if (argc < 3) {
-            fprintf(stderr, "\n❌ Uso: lince comprobar <archivo.lince>\n\n");
-            return 1;
-        }
-        char   *codigo = leer_archivo(argv[2]);
-        /* El editor puede pasar la ruta de verdad si comprueba una copia */
-        lsp_fijar_ruta(argc > 3 ? argv[3] : argv[2]);
-        lsp_analizar(codigo);            /* termina el proceso si hay un error */
-        printf("✅ Sintaxis correcta: %s\n", argv[2]);
-        return 0;
-    }
+    /* Comprobar sin ejecutar: 'lince comprobar [--estricto] [--json] archivo.lince' */
+    if (strcmp(cmd, "comprobar") == 0) return comprobar_ejecutar(argc - 2, argv + 2);
+
+    /* 'lince guia [tema]': cómo se programa en Lince, y la especificación por temas */
+    if (strcmp(cmd, "guia") == 0 || strcmp(cmd, "guía") == 0) return guia_mostrar(argc > 2 ? argv[2] : NULL);
 
     /* 'lince migrar [--comprobar] archivos o carpetas': lo que la 2.0 cambia, a
        su forma nueva. Con --comprobar dice qué cambiaría y sale con 1 si hay

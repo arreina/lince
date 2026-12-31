@@ -22,6 +22,7 @@
 #include "imagen.h"
 #include "escritorio.h"
 #include "interprete.h"
+#include "plataforma.h"
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -580,7 +581,8 @@ static int jugar_para_capturas(const char *juego, const char *fotogramas, const 
 #ifdef _WIN32
     snprintf(cmd, sizeof cmd, "\"\"%s\" \"%s\" > NUL 2>&1\"", yo, juego);
 #else
-    snprintf(cmd, sizeof cmd, "'%s' '%s' > /dev/null 2>&1 < /dev/null", yo, juego);
+    char a[1900], b[1900];
+    snprintf(cmd, sizeof cmd, "%s %s > /dev/null 2>&1 < /dev/null", lince_comillas(yo, a, sizeof a), lince_comillas(juego, b, sizeof b));
 #endif
     int r = system(cmd);
     for (int i = 0; i < 8; i++) { poner_entorno(VARS[i], antes[i]); free(antes[i]); }

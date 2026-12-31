@@ -17,6 +17,8 @@ int lsp_servir(void);
    el parser termina el proceso al primer error. */
 /* Léxico + sintaxis de un texto; si hay un error, termina el proceso con él. */
 void lsp_analizar(const char *texto);
+/* Los avisos de un texto que ya se sabe que está bien escrito, uno a uno */
+Nodo *lsp_avisos(const char *texto, void (*avisar)(int linea, const char *mensaje));
 /* El archivo de lo que se analiza, para seguir sus 'importar "./x"' */
 void lsp_fijar_ruta(const char *ruta);
 /* Apunta en 'p' las enumeraciones de los archivos que importa 'texto' (que
@@ -24,5 +26,8 @@ void lsp_fijar_ruta(const char *ruta);
 void lsp_conocer_importados(Parser *p, const char *texto, const char *ruta);
 
 int lsp_comprobar_texto(const char *texto, int *linea, char *mensaje, size_t max);
+/* Solo la sintaxis, sin avisos ni mirar lo que importa; con la columna (desde 0,
+   en UTF-16 como el editor) y el ancho de lo que falla, o columna -1 */
+int lsp_comprobar_sintaxis(const char *texto, int *linea, int *columna, int *ancho, char *mensaje, size_t max);
 
 #endif

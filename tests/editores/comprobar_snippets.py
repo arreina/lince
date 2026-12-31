@@ -2,7 +2,7 @@
 """Cada snippet de los editores tiene que ser Lince válido.
 
 Se sustituyen los marcadores (${1:texto} -> texto, $0 -> nada) y se pasa el
-resultado por `lince comprobar`. Así un snippet no puede quedarse con una
+resultado por `lince comprobar --solo-sintaxis`. Así un snippet no puede quedarse con una
 sintaxis que el lenguaje ya no acepta.
 
 Uso: python3 tests/editores/comprobar_snippets.py ./lince
@@ -30,7 +30,7 @@ for nombre, s in snips.items():
         cuerpo = "clase Prueba {\n" + "\n".join("    " + l for l in cuerpo.split("\n")) + "\n}"
     with tempfile.NamedTemporaryFile("w", suffix=".lince", delete=False, encoding="utf-8") as f:
         f.write(cuerpo + "\n")
-    r = subprocess.run([lince, "comprobar", f.name], capture_output=True, text=True)
+    r = subprocess.run([lince, "comprobar", "--solo-sintaxis", f.name], capture_output=True, text=True)
     if r.returncode != 0:
         fallos += 1
         print(f"  ❌ {nombre} ({s['prefix']}):\n{cuerpo}\n{r.stderr.strip()}\n")

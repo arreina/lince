@@ -93,4 +93,24 @@
     #define LINCE_EXT_EXE ""
 #endif
 
+/* ─────────────────────────────────────────
+   UNA RUTA EN UNA ORDEN DE LA CONSOLA
+   Fuera de Windows va entre comillas simples; las que lleve dentro se escriben
+   '\'' para que la carpeta «Juegos d'Ana» no corte la orden. (En Windows un
+   nombre de archivo no puede llevar comillas.)
+───────────────────────────────────────── */
+#ifndef LINCE_WINDOWS
+    static inline const char *lince_comillas(const char *t, char *out, size_t max) {
+        size_t k = 0;
+        out[k++] = '\'';
+        for (; *t && k + 6 < max; t++) {
+            if (*t == '\'') { memcpy(out + k, "'\\''", 4); k += 4; }
+            else out[k++] = *t;
+        }
+        out[k++] = '\'';
+        out[k] = '\0';
+        return out;
+    }
+#endif
+
 #endif /* LINCE_PLATAFORMA_H */

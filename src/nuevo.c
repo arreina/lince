@@ -166,6 +166,29 @@ static void sustituir(FILE *f, const char *texto, const char *const marcas[][2],
     }
 }
 
+/* Para quien programe el juego con una IA: es lo primero que leen */
+static const char AGENTES[] =
+    "# @TITULO@\n"
+    "\n"
+    "Un juego hecho con [Lince](https://github.com/arreina/lince), un lenguaje para videojuegos en\n"
+    "español. El código está en `@ARCHIVO@`.\n"
+    "\n"
+    "**Antes de escribir código, lee `lince guia`**: es corta y dice lo que cambia respecto a otros\n"
+    "lenguajes. No inventes funciones: `lince guia juego` las lista y `lince guia juego.colision`\n"
+    "explica una.\n"
+    "\n"
+    "Después de cada cambio:\n"
+    "\n"
+    "```bash\n"
+    "lince comprobar --estricto @ARCHIVO@   # sin ejecutar; tiene que salir limpio (--json para leerlo)\n"
+    "lince probar                           # las pruebas (prueba_*.lince): juegan el juego sin ventana\n"
+    "lince formatear @ARCHIVO@\n"
+    "```\n"
+    "\n"
+    "- `lince @ARCHIVO@` abre la ventana y no termina hasta que se cierra: no lo uses para comprobar.\n"
+    "- No instales paquetes (`lince instalar`) sin preguntar: dice qué permisos pide cada uno.\n"
+    "- El código, los nombres y los textos, en español.\n";
+
 int nuevo_crear(const char *nombre) {
     /* el nombre es el de la carpeta y el archivo: letras, cifras, _ y - */
     size_t l = strlen(nombre);
@@ -199,12 +222,17 @@ int nuevo_crear(const char *nombre) {
     const char *const marcas[][2] = { {"@TITULO_MAYUS@", mayus}, {"@TITULO@", titulo}, {"@ARCHIVO@", archivo} };
     sustituir(f, PLANTILLA, marcas, 3);
     fclose(f);
+    snprintf(ruta, sizeof ruta, "%s" SEP "AGENTS.md", nombre);
+    f = fopen(ruta, "wb");
+    if (f) { sustituir(f, AGENTES, marcas, 3); fclose(f); }
+    snprintf(ruta, sizeof ruta, "%s" SEP "%s", nombre, archivo);
 
     printf("\n🐆 Juego nuevo: %s\n\n", ruta);
     printf("   cd %s\n", nombre);
     printf("   lince %s        juégalo\n\n", archivo);
     printf("   Con el juego abierto, cambia algo en %s y guarda: se actualiza solo.\n", archivo);
     printf("   Para compartirlo: lince repartir %s\n", archivo);
+    printf("   ¿Con una IA? AGENTS.md le dice cómo trabajar con Lince.\n");
     printf("   Tutorial: https://arreina.github.io/lince/tutorial.html\n\n");
     return 0;
 }
