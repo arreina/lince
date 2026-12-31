@@ -1762,7 +1762,8 @@ juego.huesos.dibujar(yo, x, y, {"espejo": mira_izquierda})
 
 `esqueleto["giros"]["brazo"] = 30` suma ese giro al hueso, por encima de la animación: un brazo que
 apunta al ratón, una cabeza que mira. Cada personaje que se mueve por su cuenta es un esqueleto
-suyo (las imágenes no se repiten). Las piezas son rígidas: no se doblan ni se estiran.
+suyo (las imágenes no se repiten). Al compilar o repartir el juego, un `.json` de huesos nombrado en
+el código va dentro con las imágenes de sus piezas. Las piezas son rígidas: no se doblan ni se estiran.
 
 **Peleas.** En un juego de lucha o un beat'em up no basta con saber dónde está el cuerpo: hay que
 saber con qué golpea cada cuadro (el puño estirado, la espada, el pie) y en cuáles no golpea
