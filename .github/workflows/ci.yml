@@ -342,5 +342,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "Lince $V" --notes-file notas.md \
-            "lince-$V-linux.tar.gz" "lince-$V-windows.zip" "lince-$V-mac.zip" "lince-$V-web.zip" lince-android.apk build/*.vsix
+          archivos=("lince-$V-linux.tar.gz" "lince-$V-windows.zip" "lince-$V-mac.zip" "lince-$V-web.zip" lince-android.apk build/*.vsix)
+          # Si la etiqueta se hizo con «Publish release» en la web (lo que se puede desde
+          # el móvil), la versión ya existe: se le ponen las notas y las descargas
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${archivos[@]}" --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "Lince $V" --notes-file notas.md
+          else
+            gh release create "$GITHUB_REF_NAME" --title "Lince $V" --notes-file notas.md "${archivos[@]}"
+          fi
