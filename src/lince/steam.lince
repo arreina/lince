@@ -1,0 +1,232 @@
+# 🐆 Lince — el módulo 'steam': logros, estadísticas y marcadores.
+#
+# Va dentro del ejecutable (src/lince/incrustar.py) y se carga con
+# 'importar "steam"'. Habla con Steam por steam._orden(...) (src/steam.c),
+# que usa la biblioteca de Steamworks si está junto al juego ('lince repartir
+# --steam' la pone).
+#
+# Un juego que lo use funciona igual donde no hay Steam (en la web, en
+# Android, en itch.io o mientras se hace): los logros, las estadísticas y los
+# puntos se guardan en el aparato, y si algún día se juega con Steam, los
+# logros que ya se tenían se le pasan.
+
+importar "juego"
+importar "texto"
+importar "json"
+importar "matematica"
+
+fijo _DE = ["mundo", "amigos", "cerca"]
+fijo _GUARDADO = "steam_sin_steam"
+
+sea _local = nulo            # {"logros": [ids], "estadisticas": {...}, "marcadores": {nombre: [puntos]}}
+sea _mirado = falso
+sea _hay = falso
+sea _pedidos = nulo          # sin Steam: la lista que se pidió
+sea _enviado = nulo
+
+funcion _o(texto orden, texto a = "", texto b = "", numero n = 0, numero m = 0): cualquiera { devolver steam._orden(orden, a, b, n, m) }
+
+funcion _mirar(): nulo {
+    si _mirado { devolver nulo }
+    _mirado = verdadero
+    _hay = _o("lista") != nulo
+    _local = juego.cargar_partida(_GUARDADO, {"logros": [], "estadisticas": {}, "marcadores": {}})
+    # los que se consiguieron sin Steam, a Steam
+    si _hay {
+        para cada texto id en _local["logros"] { si _o("logrado", id) == "no" { _o("lograr", id) } }
+    }
+}
+
+funcion _guardar(): nulo { juego.guardar_partida(_GUARDADO, _local) }
+
+funcion _id(cualquiera id, texto donde): nulo {
+    si no (id es texto) o id.recortar() == "" o id.longitud() > 120 { lanzar ErrorArgumento("steam.{donde}() espera un nombre, como \"PRIMER_FINAL\" (el de Steamworks)") }
+}
+
+# disponible(): ¿está Steam en marcha con este juego?
+funcion disponible(): logico {
+    _mirar()
+    devolver _hay
+}
+
+# porque(): si disponible() es falso, qué falta ("" si todo va bien)
+funcion porque(): texto { devolver _o("porque") }
+
+# nombre(): cómo se llama el jugador en Steam (nulo sin Steam)
+funcion nombre(): cualquiera {
+    _mirar()
+    devolver si _hay { _o("nombre") } sino { nulo }
+}
+
+# idioma(): el que el jugador ha elegido en Steam para el juego, como
+# "spanish" o "english" (nulo sin Steam)
+funcion idioma(): cualquiera {
+    _mirar()
+    devolver si _hay { _o("idioma") } sino { nulo }
+}
+
+# lograr(id): da un logro. verdadero si es nuevo, falso si ya lo tenía: se
+# puede llamar en cada fotograma. Steam enseña su aviso; sin Steam, el juego
+# puede enseñar el suyo cuando dé verdadero.
+funcion lograr(cualquiera id): logico {
+    _id(id, "lograr")
+    _mirar()
+    sea nuevo = no _local["logros"].contiene(id)
+    si nuevo {
+        _local["logros"].agregar(id)
+        _guardar()
+        si _hay {
+            si _o("logrado", id) == "si" { devolver falso }
+            _o("lograr", id)
+        }
+    }
+    devolver nuevo
+}
+
+# logrado(id): ¿lo tiene?
+funcion logrado(cualquiera id): logico {
+    _id(id, "logrado")
+    _mirar()
+    si _hay {
+        sea r = _o("logrado", id)
+        si r != nulo { devolver r == "si" }
+    }
+    devolver _local["logros"].contiene(id)
+}
+
+# logros(): los que tiene
+funcion logros(): lista {
+    _mirar()
+    sea r = []
+    si _hay {
+        sea t = _o("logros")
+        si t != nulo y t != "" {
+            para cada texto id en t.dividir("\n") { si _o("logrado", id) == "si" { r.agregar(id) } }
+            devolver r
+        }
+    }
+    para cada texto id en _local["logros"] { r.agregar(id) }
+    devolver r
+}
+
+# progreso(id, va, de): enseña el avance de un logro («3 de 10»); al llegar lo da
+funcion progreso(cualquiera id, numero va, numero de): logico {
+    _id(id, "progreso")
+    si de < 1 { lanzar ErrorArgumento("steam.progreso(): el total es 1 o más") }
+    si va >= de { devolver lograr(id) }
+    _mirar()
+    si _hay y va > 0 { _o("progreso", id, "", va, de) }
+    devolver falso
+}
+
+# olvidar_logros(): los quita todos, para probar el juego desde cero
+funcion olvidar_logros(): nulo {
+    para cada texto id en logros() { si _hay { _o("quitar", id) } }
+    _local["logros"] = []
+    _guardar()
+}
+
+# estadistica(nombre): su valor (0 si no hay); estadistica(nombre, valor): la
+# cambia. Con las de Steamworks se pueden dar logros solos.
+funcion estadistica(cualquiera nombre, cualquiera valor = nulo): numero {
+    _id(nombre, "estadistica")
+    _mirar()
+    si valor == nulo {
+        sea r = si _hay { _o("leer", nombre) } sino { nulo }
+        si r != nulo { devolver a_numero(r) }
+        devolver si _local["estadisticas"].contiene(nombre) { _local["estadisticas"][nombre] } sino { 0 }
+    }
+    si no (valor es numero) { lanzar ErrorTipo("steam.estadistica(): el valor es un número") }
+    si _local["estadisticas"].contiene(nombre) y _local["estadisticas"][nombre] == valor { devolver valor }
+    _local["estadisticas"][nombre] = valor
+    _guardar()
+    si _hay { _o("poner", nombre, "", valor) }
+    devolver valor
+}
+
+funcion sumar(cualquiera nombre, numero cuanto = 1): numero { devolver estadistica(nombre, estadistica(nombre) + cuanto) }
+
+# enviar_puntos(marcador, puntos[, {"menor_gana": verdadero}]): los manda al
+# marcador (Steam guarda el mejor de cada jugador). Lo que pasó, en enviado().
+funcion enviar_puntos(cualquiera marcador, numero puntos, diccionario opciones = {}): nulo {
+    _id(marcador, "enviar_puntos")
+    si puntos != matematica.piso(puntos) o puntos < -2000000000 o puntos > 2000000000 { lanzar ErrorArgumento("steam.enviar_puntos(): los puntos son un número entero") }
+    _mirar()
+    sea menor = opciones.contiene("menor_gana") y opciones["menor_gana"]
+    _enviado = nulo
+    si _hay {
+        _o("subir", marcador, si menor { "menor" } sino { "" }, puntos)
+        devolver nulo
+    }
+    si no _local["marcadores"].contiene(marcador) { _local["marcadores"][marcador] = [] }
+    sea l = _local["marcadores"][marcador]
+    sea mejora = l.longitud() == 0 o (menor y puntos < l[0]) o (no menor y puntos > l[0])
+    sea nueva = []
+    sea puesto = 0
+    para cada numero p en l {
+        si puesto == 0 y ((menor y puntos < p) o (no menor y puntos > p)) {
+            nueva.agregar(puntos)
+            puesto = nueva.longitud()
+        }
+        nueva.agregar(p)
+    }
+    si puesto == 0 {
+        nueva.agregar(puntos)
+        puesto = nueva.longitud()
+    }
+    sea diez = []
+    para cada numero p en nueva { si diez.longitud() < 10 { diez.agregar(p) } }
+    _local["marcadores"][marcador] = diez
+    _guardar()
+    _enviado = {"puntos": puntos, "mejora": mejora, "puesto": puesto}
+}
+
+# enviado(): nulo mientras no acaba; luego {"puntos", "mejora": ¿es su mejor
+# marca?, "puesto"}, o {"error": verdadero} sin conexión
+funcion enviado(): cualquiera {
+    _mirar()
+    si no _hay { devolver _enviado }
+    sea r = _o("subido")
+    si r == nulo { devolver nulo }
+    devolver si r == "error" { {"error": verdadero} } sino { json.parsear(r) }
+}
+
+# pedir_mejores(marcador[, {"de": "mundo", "amigos" o "cerca" (alrededor del
+# jugador), "cuantos": 10}]): llegan en mejores(). Sin Steam, sus diez mejores.
+funcion pedir_mejores(cualquiera marcador, diccionario opciones = {}): nulo {
+    _id(marcador, "pedir_mejores")
+    sea de = si opciones.contiene("de") { opciones["de"] } sino { "mundo" }
+    sea cuantos = si opciones.contiene("cuantos") { opciones["cuantos"] } sino { 10 }
+    si no _DE.contiene(de) { lanzar ErrorArgumento("steam.pedir_mejores(): \"de\" es \"mundo\", \"amigos\" o \"cerca\"") }
+    si cuantos < 1 o cuantos > 100 { lanzar ErrorArgumento("steam.pedir_mejores(): \"cuantos\" va de 1 a 100") }
+    _mirar()
+    _pedidos = nulo
+    si _hay {
+        sea menor = opciones.contiene("menor_gana") y opciones["menor_gana"]
+        _o("pedir", marcador, si menor { de + ",menor" } sino { de }, cuantos)
+        devolver nulo
+    }
+    _pedidos = []
+    si _local["marcadores"].contiene(marcador) {
+        para cada numero p en _local["marcadores"][marcador] {
+            si _pedidos.longitud() < cuantos { _pedidos.agregar({"puesto": _pedidos.longitud() + 1, "puntos": p, "yo": verdadero, "nombre": ""}) }
+        }
+    }
+}
+
+# mejores(): nulo mientras no llegan; luego [{"puesto", "nombre", "puntos",
+# "yo": ¿es el jugador?}], o [] si no se pudo
+funcion mejores(): cualquiera {
+    _mirar()
+    si no _hay { devolver _pedidos }
+    sea r = _o("mejores")
+    si r == nulo { devolver nulo }
+    devolver si r == "error" { [] } sino { json.parsear(r) }
+}
+
+# abrir(que): la ventana de Steam encima del juego: "achievements" (los
+# logros), "friends", "community", "stats"...
+funcion abrir(texto que = "achievements"): logico {
+    _mirar()
+    devolver _hay y _o("capa", que) != nulo
+}

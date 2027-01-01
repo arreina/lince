@@ -1,0 +1,13 @@
+disponible: verdadero 
+nombre: Ñoño "el rápido" idioma: spanish
+lograr: verdadero falso tiene: verdadero falso ["PRIMERO"]
+progreso: falso verdadero 2
+sumar: 1 5 2.5 2.5
+espera: verdadero
+enviado: {"puntos": 1200, "mejora": falso, "puesto": 4}
+1 Ana 1000 falso
+2 Ñoño "el rápido" 900 verdadero
+3 Ana 800 falso
+abrir: verdadero
+steam.lograr() espera un nombre, como "PRIMER_FINAL" (el de Steamworks)
+olvidados: []

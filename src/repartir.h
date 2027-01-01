@@ -12,7 +12,8 @@ typedef struct {
     const char *carpeta;     /* NULL: <juego>-<sistema> */
     const char *nombre;      /* el que ve el jugador (NULL: el del archivo) */
     const char *icono;       /* una imagen (NULL: icono.png junto al juego, si lo hay) */
-    const char *para;        /* "windows" o "linux" (NULL: este sistema) */
+    const char *para;        /* "windows", "linux", "mac" o "web" (NULL: este sistema) */
+    const char *steam;       /* el número de la app en Steam (NULL: no es para Steam) */
 } RepartirOpciones;
 
 /* La carpeta y el .zip (listo para itch.io) y, en Windows, el instalador

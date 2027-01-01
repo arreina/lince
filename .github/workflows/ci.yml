@@ -1,14 +1,16 @@
 # 🐆 Lince — integración continua
 #
-# Cuatro trabajos: uno comprueba que el lenguaje se comporta como debe, otro
+# Seis trabajos: uno comprueba que el lenguaje se comporta como debe, otro
 # repite las mismas suites con AddressSanitizer para cazar errores de
 # memoria, el tercero lo compila y lo prueba en Windows (MSYS2/UCRT64) y el
 # cuarto hace la plantilla de Android (lince-android.apk) y prueba
-# 'lince repartir --android' con ella.
+# 'lince repartir --android' con ella; el quinto compila Lince para el navegador
+# y compara cada programa en Chrome con el de siempre, y el sexto lo compila para
+# Mac y abre una .app.
 #
-# Al subir una etiqueta vX.Y.Z, si los cuatro pasan, un quinto publica la
-# versión en GitHub: Lince para Linux y para Windows (cada uno con la
-# plantilla de Android al lado), la plantilla suelta y la extensión de VS Code,
+# Al subir una etiqueta vX.Y.Z, si todos pasan, otro publica la
+# versión en GitHub: Lince para Linux y para Windows (cada uno con lo
+# de Android, la web y Mac al lado), la plantilla suelta y la extensión de VS Code,
 # con el apartado de NOVEDADES.md de esa versión.
 
 name: CI
@@ -55,6 +57,9 @@ jobs:
 
       - name: Escritorio (lince repartir para Linux)
         run: make test-escritorio
+
+      - name: Steam (con una biblioteca de mentira)
+        run: make test-steam
 
       - name: Los editores están al día
         run: make editores-check
@@ -147,6 +152,9 @@ jobs:
       - name: Escritorio (lince repartir, el instalador de verdad)
         run: bash tests/escritorio/probar.sh ./lince.exe
 
+      - name: Steam (con una biblioteca de mentira)
+        run: bash tests/steam/probar.sh ./lince.exe
+
       # Para la versión: lince.exe con SDL2.dll y las DLL de MSYS2 que necesiten
       - name: Lince para Windows
         if: startsWith(github.ref, 'refs/tags/v')
@@ -209,10 +217,74 @@ jobs:
           name: lince-android
           path: lince-android.apk
 
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Lo que hace falta
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsdl2-2.0-0
+          python3 -m venv /tmp/py && /tmp/py/bin/pip -q install playwright pillow
+          git clone -q --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/emsdk
+          /tmp/emsdk/emsdk install 7.0.5 > /dev/null && /tmp/emsdk/emsdk activate 7.0.5 > /dev/null
+
+      - name: Lince para el navegador
+        run: |
+          make
+          . /tmp/emsdk/emsdk_env.sh
+          web/construir.sh lince-web
+
+      # Cada prueba del lenguaje y cada ejemplo, en Chrome: lo mismo escrito y lo mismo dibujado
+      - name: En Chrome, comparado con el de siempre
+        run: /tmp/py/bin/python tests/web/probar.py ./lince lince-web
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lince-web
+          path: lince-web/
+
+  mac:
+    name: Mac
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Con los dos procesadores en el mismo archivo, y la SDL2 oficial, que también los lleva
+      - name: Compilar
+        run: |
+          make CFLAGS="-O2 -w -arch arm64 -arch x86_64 -mmacosx-version-min=11.0"
+          lipo -info lince
+          curl -sSL -o sdl2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.dmg
+          hdiutil attach -quiet -mountpoint /tmp/sdl2 sdl2.dmg
+          cp /tmp/sdl2/SDL2.framework/Versions/A/SDL2 libSDL2.dylib
+          codesign --force --sign - libSDL2.dylib
+          lipo -info libSDL2.dylib
+
+      - name: Suite de integración
+        run: make test
+
+      - name: Steam (con una biblioteca de mentira)
+        run: CC=clang bash tests/steam/probar.sh ./lince
+
+      - name: La .app de un juego
+        run: bash tests/mac/probar.sh ./lince
+
+      - name: La carpeta lince-mac
+        run: mkdir lince-mac && cp lince libSDL2.dylib lince-mac/
+
+      # en un .tar: los artefactos de GitHub pierden los permisos
+      - run: tar -cf lince-mac.tar lince-mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lince-mac
+          path: lince-mac.tar
+
   publicar:
     name: Publicar la versión
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, sanitizer, windows, android]
+    needs: [tests, sanitizer, windows, android, web, mac]
     # El Ubuntu más antiguo que da GitHub: el lince de Linux sirve así en más
     # sistemas (pide una glibc igual o más nueva que la de donde se compila)
     runs-on: ubuntu-22.04
@@ -240,6 +312,9 @@ jobs:
         run: |
           comun="README.md LICENSE NOVEDADES.md examples"
           plantilla=descargas/lince-android/lince-android.apk
+          # lo de la web y lo de Mac van con los dos, para repartir sin descargar nada más
+          cp -r descargas/lince-web lince-web && tar -xf descargas/lince-mac/lince-mac.tar
+          comun="$comun lince-web lince-mac"
           # Linux
           L="lince-$V-linux"
           mkdir "$L" && cp -r lince $comun "$plantilla" "$L"/
@@ -251,6 +326,10 @@ jobs:
           W="lince-$V-windows"
           mkdir "$W" && cp -r descargas/lince-windows/* $comun "$plantilla" "$W"/
           zip -qr "$W.zip" "$W"
+          # Las dos carpetas sueltas: lince-mac sirve también para usar Lince en un Mac
+          zip -qr "lince-$V-web.zip" lince-web
+          mv lince-mac "lince-$V-mac" && cp -r README.md LICENSE NOVEDADES.md examples lince-web "$plantilla" "lince-$V-mac"/
+          zip -qr "lince-$V-mac.zip" "lince-$V-mac"
           # La plantilla suelta y la extensión de VS Code
           cp "$plantilla" .
           make vsix
@@ -264,4 +343,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --title "Lince $V" --notes-file notas.md \
-            "lince-$V-linux.tar.gz" "lince-$V-windows.zip" lince-android.apk build/*.vsix
+            "lince-$V-linux.tar.gz" "lince-$V-windows.zip" "lince-$V-mac.zip" "lince-$V-web.zip" lince-android.apk build/*.vsix

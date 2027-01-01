@@ -62,6 +62,7 @@ Trece minijuegos (Pong, serpiente, rompeladrillos, pájaro saltarín, esquiva, m
 - **Sin dependencias para compilar** — un solo binario, compilado con `gcc` y `make` (SDL2 se carga al abrir la ventana)
 - **Errores claros** — mensajes literales con número de línea exacto
 - **Ejecutables autónomos** — `lince compilar` empaqueta tu programa en un único ejecutable, y `lince repartir` prepara el juego con su nombre y su icono: un `.zip` para itch.io, el instalador de Windows y un archivo único para Linux
+- **Publica en todas partes** — el mismo juego para Windows, Linux, Mac, Android y el navegador, y preparado para itch.io, Google Play y Steam
 
 ## Instalación
 
@@ -94,6 +95,9 @@ Desde Linux también se puede crear `lince.exe` con `make windows` (necesita Min
 ```bash
 lince repartir mi_juego.lince --nombre "Mi juego" --icono icono.png
 lince repartir mi_juego.lince --para windows      # el de Windows, desde Linux
+lince repartir mi_juego.lince --para mac          # una .app para Mac, desde cualquier sistema
+lince repartir mi_juego.lince --para web          # para el navegador: el .zip para itch.io y un solo .html
+lince repartir mi_juego.lince --steam 480         # con la biblioteca de Steamworks y los pasos para subirlo
 ```
 
 Crea la carpeta `mi_juego-linux` (o `mi_juego-windows`) y un `.zip` con ella, listo para subirlo a itch.io: el juego con sus imágenes y sonidos dentro, SDL2 y un `LEEME.txt`. Quien lo reciba lo descomprime y juega, sin instalar Lince. Y además, todo en un archivo: en Windows, el instalador `mi_juego-instalar.exe` (menú Inicio y se desinstala como cualquier programa); en Linux, `mi_juego.x86_64`, con SDL2 dentro, que se ofrece a ponerse en el menú de aplicaciones. Las imágenes y sonidos que nombra el código van dentro solos; los niveles u otros archivos, con `--incluir`.
@@ -106,7 +110,6 @@ lince repartir mi_juego.lince --android --nombre "Mi juego"
 
 Hace `mi_juego.apk`, para instalar el juego en un móvil Android, sin instalar nada más (Lince lo monta y lo firma él mismo a partir de la plantilla `lince-android.apk`, que viene con cada versión): a pantalla completa, con un mando en la pantalla como el de los juegos de móvil (`juego.mando_tactil()`: palanca y botones A/B que funcionan como un mando de verdad), `juego.toques()` y el botón «atrás» para salir. Ver [`android/LEEME.md`](android/LEEME.md).
 Para publicarlo en Google Play, `lince repartir mi_juego.lince --aab --version 1 --version-nombre "1.0"` hace el `.aab` que pide Google Play, también firmado por Lince, y una carpeta con lo que pide la ficha de la tienda: el icono, el gráfico destacado, capturas del juego y una guía de Play Console.
-Para publicarlo en Google Play, `lince repartir mi_juego.lince --aab --version 1` hace el `.aab` que pide Google Play, también firmado por Lince.
 
 ## Uso
 
@@ -302,6 +305,8 @@ lince/
 │   ├── corrutina.c/h       # una pila para cada tarea
 │   ├── empaquetado.c/h     # lince compilar: crea ejecutables autónomos
 │   ├── repartir.c/h        # lince repartir: carpeta y .zip para compartir un juego
+│   ├── web.c/h             # el juego en el navegador (web/LEEME.md)
+│   ├── steam.c/h           # la parte en C del módulo steam
 │   ├── recarga.c/h         # recarga en caliente
 │   ├── modulos.c/h         # módulos estándar
 │   ├── juego.h             # módulo juego (SDL2 cargada en tiempo de ejecución, mezclador de sonido)

@@ -27,6 +27,7 @@
 #include "comprobar.h"
 #include "guia.h"
 #include "version.h"
+#include "web.h"
 
 static char *leer_archivo(const char *ruta) {
     FILE *f = fopen(ruta, "r");
@@ -57,6 +58,7 @@ static void mostrar_ayuda(void) {
     printf("  lince compilar <a.lince> --incluir <ruta> Incluye niveles u otros archivos (varias veces)\n");
     printf("  lince repartir <juego.lince>             Carpeta y .zip (para itch.io), y el instalador de Windows\n");
     printf("                                           o el archivo único de Linux, con su icono y su nombre\n");
+    printf("  lince repartir <juego.lince> --para web  Para jugarlo en el navegador: el .zip para itch.io y un .html\n");
     printf("  lince repartir <juego.lince> --android   El .apk para instalarlo en un móvil Android\n");
     printf("  lince repartir <juego.lince> --aab       El .aab para publicarlo en Google Play\n");
     printf("  lince comprobar <archivo.lince>          Sin ejecutar: la sintaxis, y avisos de descuidos\n");
@@ -172,6 +174,16 @@ static int ejecutar_recargable(const char *archivo) {
     }
 }
 
+#ifdef __EMSCRIPTEN__
+/* En la web no hay órdenes: solo el juego que trae la página (ver web.c) */
+int main(int argc, char *argv[]) {
+    if (!web_preparar()) return 1;
+    int r = ejecutar_empaquetado(argc, argv);
+    fflush(stdout);
+    fflush(stderr);
+    web_acabar(r);        /* no return: tras usar tareas, la página no se enteraría de que acabó */
+}
+#else
 int main(int argc, char *argv[]) {
     /* ¿Es un ejecutable con un programa dentro? */
     if (empaquetado_cargar(argv[0]))
@@ -478,7 +490,8 @@ int main(int argc, char *argv[]) {
     /* Repartir: carpeta y .zip con el juego y SDL2, listos para compartir */
     if (strcmp(cmd, "repartir") == 0) {
         const char *uso = "   Uso: lince repartir <juego.lince> [-o carpeta] [--incluir carpeta_o_archivo]...\n"
-                          "                       [--nombre \"Mi juego\"] [--icono icono.png] [--para windows|linux]\n"
+                          "                       [--nombre \"Mi juego\"] [--icono icono.png] [--para windows|linux|mac|web]\n"
+                          "                       [--steam número-de-la-app]\n"
                           "        lince repartir <juego.lince> --android [--aab] [-o juego.apk] [--nombre \"Mi juego\"]\n"
                           "                       [--id org.lince.mijuego] [--version 1] [--version-nombre 1.0]\n"
                           "                       [--icono icono.png] [--capturas 60,180,300] [--guion \"30:espacio\"]\n"
@@ -490,7 +503,7 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         const char *carpeta = NULL, *nombre = NULL, *id = NULL, *icono = NULL, *para = NULL, *version_nombre = NULL,
-                   *capturas = NULL, *guion = NULL, *anuncios_app = NULL;
+                   *capturas = NULL, *guion = NULL, *anuncios_app = NULL, *steam = NULL;
         const char *extras[64];
         int num_extras = 0, android = 0, aab = 0, version = 1;
         for (int i = 3; i < argc; i++) {
@@ -520,8 +533,15 @@ int main(int argc, char *argv[]) {
             }
             else if (strcmp(argv[i], "--para") == 0 && i + 1 < argc) {
                 para = argv[++i];
-                if (strcmp(para, "windows") != 0 && strcmp(para, "linux") != 0) {
-                    fprintf(stderr, "\n❌ --para es windows o linux (para Android, --android).\n\n");
+                if (strcmp(para, "windows") != 0 && strcmp(para, "linux") != 0 && strcmp(para, "mac") != 0 && strcmp(para, "web") != 0) {
+                    fprintf(stderr, "\n❌ --para es windows, linux, mac o web (para Android, --android).\n\n");
+                    return 1;
+                }
+            }
+            else if (strcmp(argv[i], "--steam") == 0 && i + 1 < argc) {
+                steam = argv[++i];
+                if (!steam[0] || steam[strspn(steam, "0123456789")] || strlen(steam) > 10) {
+                    fprintf(stderr, "\n❌ --steam es el número de tu juego en Steam (App ID), por ejemplo --steam 480.\n\n");
                     return 1;
                 }
             }
@@ -568,7 +588,8 @@ int main(int argc, char *argv[]) {
             return apk_crear(argv[2], carpeta, &ao, extras, num_extras);
         }
         if (nombre && !nombre[0]) { fprintf(stderr, "\n❌ --nombre no puede ir vacío.\n\n"); return 1; }
-        RepartirOpciones op = {carpeta, nombre, icono, para};
+        if (steam && (android || (para && !strcmp(para, "web")))) { fprintf(stderr, "\n❌ --steam es para windows, linux o mac.\n\n"); return 1; }
+        RepartirOpciones op = {carpeta, nombre, icono, para, steam};
         return repartir_crear(argv[2], &op, extras, num_extras);
     }
 
@@ -612,6 +633,7 @@ int main(int argc, char *argv[]) {
     interprete_set_args(argc - 2, argv + 2);
     return ejecutar_recargable(archivo);
 }
+#endif
 
 
 

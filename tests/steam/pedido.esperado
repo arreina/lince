@@ -1,0 +1,18 @@
+abre 480
+logro PRIMERO si
+guarda
+progreso SEGUNDO 3/10
+logro SEGUNDO si
+guarda
+guarda
+guarda
+guarda
+marcador mejores 2 1
+sube 1200 a 1122334455667788 (1)
+marcador rapidos 1 1
+sube 30 a 1122334455667788 (1)
+pide 1 -2..2
+abre achievements
+guarda
+guarda
+cierra

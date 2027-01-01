@@ -1,0 +1,25 @@
+# El módulo steam, con Steam (de mentira: falsa.c) y sin él
+importar "juego"
+importar "steam"
+juego.abrir("steam", 64, 48)
+escribir("disponible: {steam.disponible()} {steam.porque()}")
+escribir("nombre: {steam.nombre()} idioma: {steam.idioma()}")
+escribir("lograr: {steam.lograr("PRIMERO")} {steam.lograr("PRIMERO")} tiene: {steam.logrado("PRIMERO")} {steam.logrado("SEGUNDO")} {steam.logros()}")
+escribir("progreso: {steam.progreso("SEGUNDO", 3, 10)} {steam.progreso("SEGUNDO", 10, 10)} {steam.logros().longitud()}")
+escribir("sumar: {steam.sumar("saltos")} {steam.sumar("saltos", 4)} {steam.estadistica("metros", 2.5)} {steam.estadistica("metros")}")
+steam.enviar_puntos("mejores", 1200)
+steam.enviar_puntos("rapidos", 30, {"menor_gana": verdadero})
+steam.pedir_mejores("mejores", {"de": "cerca", "cuantos": 5})
+sea n = 0
+mientras steam.mejores() == nulo y n < 200 {
+    juego.presentar()
+    n++
+}
+escribir("espera: {n > 0}")
+escribir("enviado: {steam.enviado()}")
+para cada diccionario m en steam.mejores() { escribir("{m["puesto"]} {m["nombre"]} {m["puntos"]} {m["yo"]}") }
+escribir("abrir: {steam.abrir()}")
+intentar { steam.lograr(3) } capturar (error e) { escribir(e.mensaje) }
+steam.olvidar_logros()
+escribir("olvidados: {steam.logros()}")
+juego.presentar()

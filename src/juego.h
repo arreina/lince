@@ -11,6 +11,9 @@
 #ifdef _WIN32
 #define JG_ABRIR_LIB()   ((void *)LoadLibraryA("SDL2.dll"))
 #define JG_SIMBOLO(h, n) ((void *)GetProcAddress((HMODULE)(h), n))
+#elif defined(__EMSCRIPTEN__)                 /* en la web, SDL2 va dentro (web.c) */
+#define JG_ABRIR_LIB()   ((void *)1)
+#define JG_SIMBOLO(h, n) ((void)(h), web_sdl(n))
 #else
 static void *jg_abrir_lib(void) {
     static const char *const nombres[] = {
@@ -19,6 +22,23 @@ static void *jg_abrir_lib(void) {
         const char *dentro = escritorio_sdl_del_paquete();
         return dentro ? dlopen(dentro, RTLD_NOW) : NULL;
     }
+#ifdef __APPLE__
+    {   /* la de la .app, o la que hay junto a lince; y las de Homebrew, que dlopen no mira */
+        static const char *const junto[] = {"/../Frameworks/libSDL2.dylib", "/libSDL2.dylib", NULL};
+        static const char *const otras[] = {"/opt/homebrew/lib/libSDL2.dylib", "/usr/local/lib/libSDL2.dylib",
+                                            "/Library/Frameworks/SDL2.framework/SDL2", NULL};
+        char r[4096];
+        if (empaquetado_ruta_ejecutable(r, sizeof r - 64) && strrchr(r, '/')) {
+            size_t l = (size_t)(strrchr(r, '/') - r);
+            for (int i = 0; junto[i]; i++) {
+                strcpy(r + l, junto[i]);
+                void *h = dlopen(r, RTLD_NOW);
+                if (h) return h;
+            }
+        }
+        for (int i = 0; otras[i]; i++) { void *h = dlopen(otras[i], RTLD_NOW); if (h) return h; }
+    }
+#endif
     for (int i = 0; nombres[i]; i++) {
         void *h = dlopen(nombres[i], RTLD_NOW);
         if (h) return h;
@@ -1300,7 +1320,7 @@ static Valor *fn_jg_abrir(Valor **a, int n) {
     /* en el móvil, el acelerómetro no es un mando (sí los de Bluetooth o cable) */
     if (_jg.SetHint) _jg.SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0");
 #endif
-#if !defined(_WIN32) && !defined(__ANDROID__)
+#if !defined(_WIN32) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     {   /* un juego repartido: la clase de su ventana, la que dice su .desktop (así sale con su icono) */
         EscritorioPaquete pq;
         char clase[160];
@@ -1354,7 +1374,7 @@ static Valor *fn_jg_abrir(Valor **a, int n) {
     memset(_jgs.ejes, 0, sizeof(_jgs.ejes));
     memset(_jgs.ejes_prev, 0, sizeof(_jgs.ejes_prev));
     _jgs.nescrito = 0; _jgs.mov_x = _jgs.mov_y = 0;
-#ifndef __ANDROID__
+#if !defined(__ANDROID__)
     if (_jg.StartTextInput) _jg.StartTextInput();          /* recibir texto tecleado (tildes, ñ…) */
 #endif                                    /* en el móvil sería sacar el teclado: solo con editar() */
     _jgs.cam_x = _jgs.cam_y = _jgs.cu_x = _jgs.cu_y = _jgs.tem_x = _jgs.tem_y = 0;
@@ -2021,6 +2041,8 @@ static Valor *fn_jg_vibrar(Valor **a, int n) {
         }
     }
     if (_jgs.vibrador && ms > 0) _jg.HapticRumblePlay(_jgs.vibrador, (float)f, ms);
+#elif defined(__EMSCRIPTEN__)
+    if (f > 0) web_vibrar((int)ms);
 #endif
     return valor_nulo();
 }
@@ -2048,6 +2070,8 @@ static Valor *fn_jg_tactil(Valor **a, int n) {
     (void)a; (void)n;
 #ifdef __ANDROID__
     return valor_booleano(1);
+#elif defined(__EMSCRIPTEN__)
+    return valor_booleano(web_tactil());
 #else
     return valor_booleano(_jg.NumTouchDevices && _jg.NumTouchDevices() > 0);
 #endif
@@ -2103,8 +2127,13 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
         jg_guardar_bmp(ruta);
     }
     _jg.RenderPresent(_jgs.render);
+    steam_vuelta();
     double t = jg_ahora();
     double espera = 1.0 / 60 - (t - _jgs.t_ultimo);
+#ifdef __EMSCRIPTEN__
+    if (!_jgs.limite || (_jgs.total & 31) == 0) { web_fotograma(_jgs.t_ultimo); t = jg_ahora(); }   /* el navegador marca el ritmo */
+    espera = 0;
+#endif
     if (!_jgs.limite && espera > 0.0015) { _jg.Delay((unsigned)((espera - 0.001) * 1000)); t = jg_ahora(); }
     _jgs.dt = t - _jgs.t_ultimo;
     if (_jgs.dt > 0.1) _jgs.dt = 0.1;
@@ -2171,6 +2200,9 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
     if (nt > 512) nt = 512;
     memcpy(_jgs.teclas, k, (size_t)nt);
     if (_jgs.atras) { _jgs.teclas[41] = 1; _jgs.atras = 0; }      /* «atrás» del móvil = Esc */
+#ifdef __EMSCRIPTEN__
+    for (int i = 0; i < 512; i++) if (web_pulsadas[i]) { web_pulsadas[i]--; _jgs.teclas[i] = 1; }   /* las del teclado de la pantalla */
+#endif
     _jgs.raton = _jg.MouseState(&_jgs.rx, &_jgs.ry);
     /* un clic (o un toque rápido) que bajó y subió entre dos fotogramas: pulsado
        en este, y soltado en el siguiente */
@@ -2246,6 +2278,9 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
     /* el teclado de la pantalla, mientras el juego pida texto en cada fotograma */
     if (_jgs.texto_ahora && !_jgs.teclado_puesto && _jg.StartTextInput) { _jg.StartTextInput(); _jgs.teclado_puesto = 1; }
     if (!_jgs.texto_ahora && _jgs.teclado_puesto && _jg.StopTextInput) { _jg.StopTextInput(); _jgs.teclado_puesto = 0; }
+    _jgs.texto_ahora = 0;
+#elif defined(__EMSCRIPTEN__)
+    if (_jgs.texto_ahora != _jgs.teclado_puesto) { _jgs.teclado_puesto = _jgs.texto_ahora; web_teclado(_jgs.teclado_puesto); }
     _jgs.texto_ahora = 0;
 #endif
     jg_historial();
@@ -7782,8 +7817,9 @@ static Valor *fn_jg_guardar_sonido(Valor **a, int n) {
 /* ── Partidas guardadas ──
    guardar("partida", datos) / cargar("partida"[, por_defecto]) / olvidar(...):
    cada nombre es un archivo JSON en la carpeta de datos del usuario, una por
-   juego (el nombre del programa): en Linux ~/.local/share/lince/<juego>, en
-   Windows %APPDATA%\Lince\<juego> y en Android la carpeta privada de la app.
+   juego (el nombre del programa, o el que se le dio al repartirlo): en Linux ~/.local/share/lince/<juego>, en
+   Windows %APPDATA%\Lince\<juego>, en Mac ~/Library/Application
+   Support/Lince/<juego> y en Android la carpeta privada de la app.
    LINCE_JUEGO_GUARDADO la cambia (para las pruebas). */
 static int jg_crear_carpetas(char *ruta) {
     char *inicio = ruta + 1;
@@ -7806,6 +7842,40 @@ static int jg_crear_carpetas(char *ruta) {
     }
 }
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+static void jg_raiz_guardado(char *ruta, size_t max) {
+    ruta[0] = '\0';
+#if defined(_WIN32)
+    const char *d = getenv("APPDATA");
+    if (!d || !d[0]) d = getenv("USERPROFILE");
+    if (d && d[0]) snprintf(ruta, max, "%s\\Lince\\", d);
+#elif defined(__APPLE__)
+    const char *h = getenv("HOME");
+    if (h && h[0]) snprintf(ruta, max, "%s/Library/Application Support/Lince/", h);
+#else
+    const char *d = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+    if (d && d[0]) snprintf(ruta, max, "%s/lince/", d);
+    else if (h && h[0]) snprintf(ruta, max, "%s/.local/share/lince/", h);
+#endif
+}
+
+/* ¿Hay partidas en la carpeta del nombre del programa y no en la del juego? Desde
+   Steam no se mira: la nube espera siempre la misma carpeta */
+static int _jg_guardado_viejo(const char *programa) {
+    if (getenv("SteamAppId")) return 0;
+    EscritorioPaquete pq;
+    char r[900], nueva[1100], vieja[1200];
+    struct stat st;
+    jg_raiz_guardado(r, sizeof r);
+    if (!r[0] || !escritorio_paquete(&pq)) return 0;
+    size_t l = strlen(programa);
+    if (l > 6 && !strcmp(programa + l - 6, ".lince")) l -= 6;
+    snprintf(nueva, sizeof nueva, "%s%s", r, pq.id);
+    snprintf(vieja, sizeof vieja, "%s%.*s", r, (int)l, programa);
+    return stat(nueva, &st) != 0 && stat(vieja, &st) == 0;
+}
+#endif
+
 static int jg_carpeta_guardado(char *ruta, size_t max, int crear) {
     const char *e = getenv("LINCE_JUEGO_GUARDADO");
     if (e && e[0]) snprintf(ruta, max, "%s", e);
@@ -7815,25 +7885,27 @@ static int jg_carpeta_guardado(char *ruta, size_t max, int crear) {
         const char *pr = interprete_archivo_principal(), *b = pr;
         for (const char *c = pr; *c; c++) if (*c == '/' || *c == '\\') b = c + 1;
         snprintf(juego, sizeof juego, "%s", *b ? b : "lince");
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        /* un juego repartido, la suya: casi todos se llaman juego.lince. Si ya había
+           partidas de antes de la 2.15 en la del nombre, se sigue con esa */
+        static EscritorioPaquete pq;
+        static int es_paquete = -1;
+        if (es_paquete < 0) es_paquete = escritorio_paquete(&pq);
+        if (es_paquete && !_jg_guardado_viejo(juego)) snprintf(juego, sizeof juego, "%s.lince", pq.id);
+#endif
         size_t l = strlen(juego);
         if (l > 6 && strcmp(juego + l - 6, ".lince") == 0) juego[l - 6] = '\0';
-#if defined(__ANDROID__)
+#if defined(__EMSCRIPTEN__)
+        snprintf(ruta, max, "%s/%s", web_partidas(), juego);    /* la guarda el navegador */
+#elif defined(__ANDROID__)
         char aqui[900];
         if (!getcwd(aqui, sizeof aqui)) return 0;
         snprintf(ruta, max, "%s/partidas", aqui);      /* ya en la carpeta privada de la app */
-#elif defined(_WIN32)
-        const char *d = getenv("APPDATA");
-        if (!d || !d[0]) d = getenv("USERPROFILE");
-        if (!d || !d[0]) return 0;
-        snprintf(ruta, max, "%s\\Lince\\%s", d, juego);
 #else
-        const char *d = getenv("XDG_DATA_HOME");
-        if (d && d[0]) snprintf(ruta, max, "%s/lince/%s", d, juego);
-        else {
-            const char *h = getenv("HOME");
-            if (!h || !h[0]) return 0;
-            snprintf(ruta, max, "%s/.local/share/lince/%s", h, juego);
-        }
+        jg_raiz_guardado(ruta, max);
+        if (!ruta[0]) return 0;
+        size_t lr = strlen(ruta);
+        snprintf(ruta + lr, max - lr, "%s", juego);
 #endif
     }
     return crear ? jg_crear_carpetas(ruta) : 1;
@@ -7894,6 +7966,9 @@ static Valor *fn_jg_guardar(Valor **a, int n) {
     if (ok) ok = rename(temporal, ruta) == 0;
 #endif
     if (!ok) { remove(temporal); return jg_error("ErrorJuego", "guardar_partida(): no se pudo escribir la partida"); }
+#ifdef __EMSCRIPTEN__
+    web_guardar();
+#endif
     return valor_booleano(1);
 }
 
@@ -7960,7 +8035,11 @@ static Valor *fn_jg_idioma_sistema(Valor **a, int n) {
 static Valor *fn_jg_olvidar(Valor **a, int n) {
     char ruta[1100];
     if (!jg_ruta_guardado(a, n, "olvidar_partida", ruta, sizeof ruta)) return valor_nulo();
-    return valor_booleano(remove(ruta) == 0);
+    int habia = remove(ruta) == 0;
+#ifdef __EMSCRIPTEN__
+    web_guardar();
+#endif
+    return valor_booleano(habia);
 }
 
 /* carpeta_guardado(): dónde van las partidas guardadas de este juego */

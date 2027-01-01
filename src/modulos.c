@@ -7,6 +7,8 @@
 #define _GNU_SOURCE      /* timegm */
 #endif
 #include "servicios.h"
+#include "web.h"
+#include "steam.h"
 #include "red.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1293,6 +1295,8 @@ static Valor *fn_sis_salir(Valor **a, int n) {
     fflush(stdout);
     fflush(stderr);
     _exit(codigo);
+#elif defined(__EMSCRIPTEN__)
+    web_acabar(codigo);
 #else
     exit(codigo);
 #endif
@@ -2266,6 +2270,22 @@ static void cargar_compras(Entorno *entorno) {
     interprete_biblioteca(entorno, "compras", BIBLIOTECA_COMPRAS);
 }
 
+/* ── steam (src/lince/steam.lince); de C solo _orden (steam.c) ── */
+#include "biblioteca_steam.h"
+static Valor *fn_steam_orden(Valor **a, int n) {
+    static char salida[65536];
+    if (n < 1 || a[0]->tipo != VAL_TEXTO) return valor_nulo();
+    const char *t1 = n > 1 && a[1]->tipo == VAL_TEXTO ? a[1]->texto : "", *t2 = n > 2 && a[2]->tipo == VAL_TEXTO ? a[2]->texto : "";
+    double x = n > 3 && a[3]->tipo == VAL_NUMERO ? a[3]->numero : 0, y = n > 4 && a[4]->tipo == VAL_NUMERO ? a[4]->numero : 0;
+    salida[0] = '\0';
+    return steam_orden(a[0]->texto, t1, t2, x, y, salida, sizeof salida) ? valor_texto(salida) : valor_nulo();
+}
+static void cargar_steam(Entorno *entorno) {
+    FuncionNativa fns[] = { {"_orden", fn_steam_orden, -1} };
+    registrar_modulo_diccionario(entorno, "steam", fns, (int)(sizeof fns / sizeof fns[0]), NULL, NULL, 0);
+    interprete_biblioteca(entorno, "steam", BIBLIOTECA_STEAM);
+}
+
 /* ── historia: novelas visuales (src/lince/historia.lince), entero en Lince ── */
 #include "biblioteca_historia.h"
 static void cargar_historia(Entorno *entorno) {
@@ -2289,6 +2309,7 @@ static const struct { const char *nombre; void (*cargar)(Entorno *); } MODULOS_E
     {"compras", cargar_compras},
     {"red", cargar_red},
     {"historia", cargar_historia},
+    {"steam", cargar_steam},
 };
 #define NUM_MODULOS_ESTANDAR ((int)(sizeof(MODULOS_ESTANDAR) / sizeof(MODULOS_ESTANDAR[0])))
 
@@ -2314,7 +2335,7 @@ void modulo_cargar(const char *nombre, Entorno *entorno) {
     hay_error = 1;
     char msg[512];
     snprintf(msg, sizeof(msg),
-        "El módulo '%s' no existe. Módulos disponibles: juego, matematica, texto, archivos, tiempo, sistema, json, pruebas, bytes, bits, anuncios, compras y red",
+        "El módulo '%s' no existe. Módulos disponibles: juego, matematica, texto, archivos, tiempo, sistema, json, pruebas, bytes, bits, anuncios, compras, red, historia y steam",
         nombre);
     valor_error = valor_error_nuevo("Error", msg, 0);
 }

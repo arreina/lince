@@ -1052,6 +1052,7 @@ importar "anuncios"     # anuncios recompensados (Android)
 importar "compras"      # compras en Google Play (Android)
 importar "red"          # partidas en red
 importar "historia"     # novelas visuales e historias con decisiones
+importar "steam"        # logros, estadísticas y marcadores (Steam, y también sin él)
 ```
 
 ### `matematica`
@@ -1224,6 +1225,43 @@ compras.comprados()                 # nulo mientras no llega; luego {"ok", "prod
   (`comprado`, `ya_comprado`, `cancelado`, `pendiente`, `error`, `sin_conexion`), `tiene=` lo que ya
   tiene el jugador, `productos=` los que existen (si no, todos) y `precio=`; o `sin_conexion` o
   `no_disponible`. `juego.jugar()` tiene la opción `"compras"`.
+
+### `steam`
+
+Logros, estadísticas y marcadores. Con Steam van a Steam; donde no lo hay (itch.io, la web, Android o
+mientras se hace el juego) se guardan en el aparato, así que **el mismo código vale en todas partes**. Si
+luego se juega con Steam, los logros que ya se tenían se le pasan.
+
+```lince
+importar "steam"
+
+steam.lograr("PRIMER_FINAL")                  # verdadero solo la primera vez
+steam.progreso("TODOS_LOS_LIBROS", 3, 10)     # «3 de 10»; al llegar a 10, lo da
+steam.sumar("saltos")                         # una estadística: suma 1
+steam.enviar_puntos("mejores", 1200)
+steam.pedir_mejores("mejores", {"de": "amigos", "cuantos": 5})
+sea tabla = steam.mejores()                   # nulo mientras no llega; luego [{"puesto", "nombre", "puntos", "yo"}]
+```
+
+| Función | Qué hace |
+|---|---|
+| `disponible()` · `porque()` | ¿está Steam en marcha con este juego? · si no, qué falta |
+| `nombre()` · `idioma()` | cómo se llama el jugador en Steam · el idioma que eligió allí (`"spanish"`); `nulo` sin Steam |
+| `lograr(id)` | da un logro; verdadero si es nuevo. Se puede llamar en cada fotograma. Steam enseña su aviso; sin Steam, lo enseña el juego si quiere |
+| `logrado(id)` · `logros()` · `olvidar_logros()` | ¿lo tiene? · los que tiene · los quita, para probar |
+| `progreso(id, va, de)` | enseña el avance de un logro, y lo da al llegar |
+| `estadistica(nombre[, valor])` · `sumar(nombre[, cuanto])` | la lee o la cambia · le suma (1 si no se dice) |
+| `enviar_puntos(marcador, puntos[, opciones])` · `enviado()` | los manda (un número entero; con `"menor_gana": verdadero`, gana el más pequeño) · `nulo` mientras no acaba; luego `{"puntos", "mejora", "puesto"}` o `{"error"}` |
+| `pedir_mejores(marcador[, opciones])` · `mejores()` | pide la tabla: `"de"` `"mundo"`, `"amigos"` o `"cerca"`, y `"cuantos"` · la tabla, `nulo` mientras no llega y `[]` si no se pudo. Sin Steam, las diez mejores de este aparato |
+| `abrir([que])` | la ventana de Steam encima del juego (`"achievements"`, `"friends"`...) |
+
+- Los nombres de los logros, las estadísticas y los marcadores son los que se pongan en Steamworks. Los
+  marcadores se crean solos.
+- **La biblioteca de Steamworks no va con Lince**: cada uno la descarga con su cuenta de desarrollador, y
+  `lince repartir --steam` la pone junto al juego (ver «Steam», más abajo). Para probar antes de subirlo: la
+  biblioteca y un archivo `steam_appid.txt` con el número del juego, junto al `.lince`, y Steam abierto.
+- **Las partidas en la nube no necesitan código**: se activan en la web de Steam, y `lince repartir --steam`
+  dice qué poner.
 
 ### `red`
 
@@ -2450,8 +2488,10 @@ juego.olvidar_partida("partida")                         # empezar de cero
 
 Cada nombre es un archivo JSON en una carpeta del usuario para cada juego, que se llama como el programa
 (`serpiente.lince` → `serpiente`): `~/.local/share/lince/serpiente/` en Linux,
-`%APPDATA%\Lince\serpiente\` en Windows y la carpeta privada de la app en Android. No hay que
-pensar en rutas, y un juego hecho con `lince compilar` o `lince repartir` guarda en el mismo sitio.
+`%APPDATA%\Lince\serpiente\` en Windows, `~/Library/Application Support/Lince/serpiente/` en Mac, la
+carpeta privada de la app en Android y el propio navegador en la web. No hay que pensar en rutas. Un juego
+hecho con `lince repartir` usa la del nombre que se le dio (`--nombre "La Piedra"` → `la-piedra`), para que
+dos juegos que se llamen `juego.lince` no compartan partidas.
 Los nombres no llevan `/ \ : * ? " < > |` ni empiezan por punto. `LINCE_JUEGO_GUARDADO` cambia la
 carpeta (para las pruebas).
 
@@ -2731,6 +2771,8 @@ Notas:
   archivo que el juego escribe (récords) y la copia de dentro taparía la del disco.
 - Un `importar` que no se puede resolver al compilar avisa con un ⚠ y el
   ejecutable fallará al llegar a esa línea, como lo haría el intérprete.
+- Si el nombre de un dibujo o un sonido se monta al jugar (`"arte/{quien}.png"` o `"arte/" + quien + ".png"`),
+  van dentro todos los de esa carpeta que empiezan y acaban igual.
 - Los archivos se leen al compilar: si cambian después, hay que volver a compilar.
 
 ### Compartir un juego (`lince repartir`)
@@ -2739,6 +2781,9 @@ Notas:
 lince repartir juego.lince                             # para este sistema
 lince repartir juego.lince --nombre "La piedra del lince" --icono icono.png
 lince repartir juego.lince --para windows              # el de Windows, desde Linux (o al revés)
+lince repartir juego.lince --para mac                  # una .app para Mac, desde cualquier sistema
+lince repartir juego.lince --para web                  # para el navegador
+lince repartir juego.lince --steam 480                 # listo para subirlo a Steam
 lince repartir juego.lince -o carpeta --incluir niveles
 ```
 
@@ -2763,12 +2808,50 @@ de 256×256 o más; si no se dice, `icono.png` junto al juego si lo hay). Hace d
 En Windows, el ejecutable lleva el icono del juego y no abre una consola, y la ventana del juego
 lleva el icono en los dos sistemas.
 
-**Para el otro sistema.** Con `--para windows` (desde Linux) o `--para linux` (desde Windows), hace
+**Para Mac.** `--para mac` hace `juego-mac.zip` con una `.app` que lleva SDL2 dentro y vale para los Mac con
+Intel y con Apple (macOS 11 o más nuevo). Se puede hacer desde Linux o Windows. La primera vez, macOS pide
+confirmar que se abra (el `LEEME.txt` dice cómo): ese aviso solo se quita firmando la app con una cuenta de
+desarrollador de Apple, que es de pago.
+
+**Para otro sistema.** Con `--para windows`, `--para linux` o `--para mac` desde otro, hace
 falta el Lince de ese sistema de la misma versión: lo que hay en su descarga
 (`lince-<versión>-windows.zip` o `lince-<versión>-linux.tar.gz`), descomprimido en `~/.lince/windows` o
 `~/.lince/linux`, en una carpeta `lince-windows` o `lince-linux` junto a este `lince`, o donde diga
-`LINCE_WINDOWS` o `LINCE_LINUX`. El juego no se compila: se pega al Lince de ese sistema, así que no
-hace falta nada más.
+`LINCE_WINDOWS` o `LINCE_LINUX`. El de Mac (`lince-mac`, `LINCE_MAC`) ya viene con las descargas de Linux y
+Windows. El juego no se compila: se pega al Lince de ese sistema, así que no hace falta nada más.
+
+### La web
+
+`lince repartir juego.lince --para web` hace el juego para jugarlo en el navegador, en el ordenador o en el
+móvil, sin instalar nada:
+
+- **`juego-web.zip`**, para subirlo a itch.io (con «This file will be played in the browser» marcado), y la
+  carpeta `juego-web`, para ponerla en cualquier web.
+- **`juego.html`**, el juego entero en un solo archivo: se abre con doble clic y se puede enviar.
+
+Es el mismo Lince, compilado para el navegador (WebAssembly): la carpeta `lince-web`, que viene con cada
+versión junto a `lince` (se busca también en `~/.lince/web` y donde diga `LINCE_WEB`). El juego se escribe
+igual; lo que cambia allí:
+
+- Las partidas se guardan en el navegador de cada jugador. Si borra los datos de navegación, se pierden.
+- El sonido empieza con el primer clic, tecla o toque: es una norma de los navegadores. `pantalla_completa()`
+  también espera a que se pulse algo.
+- En el móvil sale el teclado cuando el juego pide texto (`editar()`).
+- No están `red`, `sistema.ejecutar()`, la inclinación ni los archivos del ordenador, y va entre dos y cuatro
+  veces más despacio que fuera del navegador.
+- Las llamadas anidadas llegan a unas 250 o 500 según la función (fuera, siempre 500): más da `ErrorRecursion`.
+
+### Steam
+
+`lince repartir juego.lince --nombre "Mi juego" --steam 480` (con `--para` para cada sistema) hace lo de
+siempre y además, con el número del juego en Steam (App ID):
+
+- Pone junto al juego la biblioteca de Steamworks, que usa el módulo `steam`. Se busca en el SDK, que se
+  descarga de [Steamworks](https://partner.steamgames.com) con una cuenta de desarrollador y se descomprime en
+  `~/.lince/steam` (o donde diga `LINCE_STEAMWORKS`).
+- Escribe `juego-steam.vdf`, lo que pide `steamcmd` para subirlo, con todos los sistemas que estén repartidos.
+- Escribe `juego-steam.txt`, con lo que hay que poner en la web de Steam paso a paso: los almacenes, qué se
+  abre en cada sistema, las partidas en la nube y los logros que da el código.
 
 ### Android
 
@@ -3195,6 +3278,8 @@ lince/
 │   ├── modulos.c/h     # módulos estándar
 │   ├── empaquetado.c/h # lince compilar: ejecutables autónomos
 │   ├── repartir.c/h    # lince repartir: carpeta y .zip con el juego y SDL2
+│   ├── web.c/h         # el juego en el navegador (ver web/LEEME.md)
+│   ├── steam.c/h       # la parte en C del módulo steam
 │   ├── recarga.c/h     # recarga en caliente de los juegos
 │   ├── imagen.c/h      # PNG, JPG... (stb_image)
 │   ├── ogg.c/h         # Ogg Vorbis (stb_vorbis)

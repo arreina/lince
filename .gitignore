@@ -29,3 +29,6 @@ __pycache__/
 # Gradle (android/servicios: solo si se lanza sin construir.sh)
 android/servicios/obra/
 android/servicios/.gradle/
+
+# La web: lo que hace web/construir.sh
+/lince-web/
