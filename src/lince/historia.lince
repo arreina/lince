@@ -28,10 +28,11 @@ importar "tiempo"
 
 fijo _GLOBALES = ["titulo", "autor", "personaje", "carpeta"]
 fijo _ORDENES = ["fondo", "ilustracion", "musica", "sonido", "voz", "entra", "sale", "mueve", "gesto", "espera",
-    "temblor", "pon", "pregunta", "si", "sino", "evento", "final"]
+    "temblor", "video", "pon", "pregunta", "si", "sino", "evento", "final"]
 fijo _SITIOS = {"izquierda": 0.22, "centro": 0.5, "derecha": 0.78}
 fijo _CARPETAS = ["", "arte/", "imagenes/", "sonido/", "sonidos/", "musica/", "voces/", "recursos/", "recursos/imagenes/", "recursos/sonidos/"]
-fijo _EXT_IMAGEN = [".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga"]
+fijo _EXT_IMAGEN = [".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga", ".mpg"]      # un .mpg vale de fondo: se repite
+fijo _EXT_VIDEO = [".mpg"]
 fijo _EXT_SONIDO = [".ogg", ".wav"]
 fijo _HUECOS = 6
 fijo _COLORES = {"rojo": "#ff6b6b", "verde": "#7bdc8a", "azul": "#7ab8ff", "amarillo": "#ffe066", "naranja": "#ffa94d",
@@ -489,6 +490,7 @@ funcion _orden(texto t, numero n, numero sangria): nulo {
         caso "musica" { _orden_sonido(o1, resto, n) }
         caso "sonido" { _orden_sonido(o1, resto, n) }
         caso "voz" { _orden_sonido(o1, resto, n) }
+        caso "video" { _orden_video(resto, n) }
         caso "entra" { _orden_personaje(o1, w, n) }
         caso "mueve" { _orden_personaje(o1, w, n) }
         caso "gesto" { _orden_personaje(o1, w, n) }
@@ -537,6 +539,17 @@ funcion _orden_imagen(texto o1, texto resto, numero n): nulo {
     _paso(o1, n, {"que": nombre, "segundos": seg})
     si nombre != "nada" y no nombre.empieza_con("#") { _p["imagenes"].agregar([nombre, n]) }
     si o1 == "ilustracion" y nombre != "nada" y no _p["ilustraciones"].contiene(nombre) { _p["ilustraciones"].agregar(nombre) }
+}
+
+funcion _orden_video(texto resto, numero n): nulo {
+    sea w = _palabras(resto)
+    si w.longitud() == 0 {
+        _falta("video", "nombre", n)
+        devolver nulo
+    }
+    sea nombre = _antes_de(resto, [" volumen"])
+    _paso("video", n, {"que": nombre, "volumen": _tras(w, "volumen", 1)})
+    _p["videos"].agregar([nombre, n])
 }
 
 funcion _orden_sonido(texto o1, texto resto, numero n): nulo {
@@ -685,7 +698,7 @@ funcion _distancia(texto a, texto b): numero {
 # Lee un guion entero. Nunca falla: lo que está mal queda en "problemas"
 funcion _leer(texto codigo): diccionario {
     _p = {"lineas": _lineas_de(codigo), "i": 0, "pasos": [], "secciones": {}, "personajes": {}, "problemas": [], "titulo": "", "autor": "",
-        "carpetas": [], "imagenes": [], "sonidos": [], "gestos": [], "ilustraciones": [], "finales": [], "usados": {}, "puestos": {}, "letras": 0}
+        "carpetas": [], "imagenes": [], "sonidos": [], "videos": [], "gestos": [], "ilustraciones": [], "finales": [], "usados": {}, "puestos": {}, "letras": 0}
     # primero, lo que vale para toda la historia, esté donde esté
     para cada diccionario l en _p["lineas"] {
         si no l["t"].empieza_con("@") { continuar }
@@ -826,6 +839,11 @@ funcion _dibujo_de(texto quien, cualquiera gesto): cualquiera {
 
 funcion _imagen(cualquiera ruta): cualquiera {
     si ruta == nulo { devolver nulo }
+    si ruta.minusculas().termina_con(".mpg") {
+        si no _imagenes.contiene(ruta) { _imagenes[ruta] = juego.video.abrir(ruta, {"repetir": verdadero, "volumen": 0}) }
+        juego.video.avanzar(_imagenes[ruta])
+        devolver _imagenes[ruta]
+    }
     si no _imagenes.contiene(ruta) { _imagenes[ruta] = juego.imagen(ruta) }
     devolver _imagenes[ruta]
 }
@@ -843,6 +861,12 @@ funcion _faltan(): nulo {
         si no dichos.contiene("s:" + x[0]) y _buscar(x[0], _EXT_SONIDO) == nulo {
             dichos["s:" + x[0]] = 1
             _h["problemas"].agregar({"linea": x[1], "tipo": "aviso", "mensaje": "No encuentro el sonido «{x[0]}»", "falta": x[0]})
+        }
+    }
+    para cada lista x en _h["videos"] {
+        si no dichos.contiene("v:" + x[0]) y _buscar(x[0], _EXT_VIDEO) == nulo {
+            dichos["v:" + x[0]] = 1
+            _h["problemas"].agregar({"linea": x[1], "tipo": "aviso", "mensaje": "No encuentro el vídeo «{x[0]}» (un .mpg): mientras tanto se pasa de largo", "falta": x[0]})
         }
     }
     para cada lista x en _h["gestos"] {
@@ -1204,6 +1228,17 @@ funcion _avanzar(): nulo {
                 _saltando = falso
                 _recordar()
                 devolver nulo
+            }
+            caso "video" {
+                sea ruta = _buscar(s["que"], _EXT_VIDEO)
+                si ruta != nulo y no _saltando {
+                    _v["video"] = juego.video.abrir(ruta, {"volumen": s["volumen"], "grupo": "voces"})
+                    _e["espera"] = "video"
+                    _auto = falso
+                    _d = nulo
+                    _e["dicho"] = nulo
+                    devolver nulo
+                }
             }
             caso "espera" {
                 _e["espera"] = "tiempo"
@@ -1695,6 +1730,10 @@ funcion _leer_mandos(): nulo {
 
 funcion _historia(numero dt): nulo {
     _tapada = _capa != nulo
+    si _e["espera"] == "video" {
+        _ver_video()
+        devolver nulo
+    }
     si _capa == nulo y _e["espera"] != "evento" { _atender(dt) }
     si _fase != "historia" { devolver nulo }
     _dibujar_escena(_e, 0, 0, juego.ancho(), juego.alto(), falso)
@@ -1707,6 +1746,24 @@ funcion _historia(numero dt): nulo {
         }
     }
     si _capa != nulo { _dibujar_capa() }
+}
+
+# @video: a toda pantalla, sin deformarlo. Espacio, clic o Escape se lo saltan
+funcion _ver_video(): nulo {
+    sea v = _v["video"]
+    si _clic o _acepta o juego.tecla("ctrl") o _pulsa(["escape"], ["b", "inicio"]) { juego.video.parar(v) }
+    juego.limpiar("#000000")
+    sea k = matematica.minimo(juego.ancho() / v["ancho"], juego.alto() / v["alto"])
+    sea w = v["ancho"] * k
+    sea h = v["alto"] * k
+    juego.video.dibujar(v, (juego.ancho() - w) / 2, (juego.alto() - h) / 2, {"ancho": w, "alto": h})
+    si no juego.video.acabado(v) { devolver nulo }
+    _v["video"] = nulo
+    _clic = falso
+    _acepta = falso
+    _e["espera"] = nulo
+    _e["paso"] = _e["paso"] + 1
+    _avanzar()
 }
 
 # ¿Detrás de esta frase vienen unas respuestas (o una pregunta)?

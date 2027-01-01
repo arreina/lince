@@ -1845,6 +1845,7 @@ static void cargar_pruebas(Entorno *entorno) {
 #endif
 #include <limits.h>
 #include "ogg.h"
+#include "video.h"
 #include "imagen.h"
 #include "letra.h"
 #include "empaquetado.h"

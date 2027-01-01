@@ -1,0 +1,14 @@
+# @seccion: Vídeo
+# @titulo: Una presentación
+# @nota: `juego.video.abrir(ruta)` lee un vídeo `.mpg` (MPEG-1). Empieza, y suena, la primera vez que se dibuja. Con `"repetir": verdadero` y `"volumen": 0` sirve de fondo que se mueve.
+# @nota: Para convertir un `.mp4`: `ffmpeg -i otro.mp4 -c:v mpeg1video -q:v 4 -c:a mp2 -f mpeg intro.mpg`. En una novela visual basta con una línea en el guion: `@video intro`.
+# @ejecutar: no
+importar "juego"
+
+juego.abrir("Mi juego", 1280, 720)
+sea intro = juego.video.abrir("intro.mpg")
+mientras juego.abierto() y no juego.video.acabado(intro) {
+    juego.video.dibujar(intro, 0, 0, {"ancho": juego.ancho(), "alto": juego.alto()})
+    si juego.tecla_pulsada("espacio") { juego.video.parar(intro) }      # saltárselo
+    juego.presentar()
+}

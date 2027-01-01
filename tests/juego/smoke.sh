@@ -1185,6 +1185,25 @@ for caso in "17 casa 1 dado" "13 casa 2 nulo" "28 calle 1 nulo" "24 nunca 2 nulo
     r="$(cd h && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g46" LINCE_HISTORIA_LINEA=$1 "$LINCE" linea.lince 2>&1)"
     [ "$(echo $r)" = "$2 $3 $4" ] && ok "historia: LINCE_HISTORIA_LINEA=$1 llega a $2" || mal "historia: línea $1: $r"
 done
+# ── 2.15: vídeos ──
+(cd "$DIR" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g47" LINCE_JUEGO_FOTOGRAMAS=2000 LINCE_JUEGO_AUDIO="$T/video.wav" \
+    LINCE_JUEGO_GUION="480:espacio:2,700:espacio:2,760:espacio:2,800:espacio:2" timeout 60 "$LINCE" prueba43.lince) > salida54.txt 2>&1
+[ $? -eq 0 ] && ok "la prueba de los vídeos termina bien" || { mal "la prueba de los vídeos falló"; cat salida54.txt; }
+while IFS= read -r l; do
+    grep -qF "$l" salida54.txt && ok "vídeo: $l" || mal "falta la línea: $l"
+done <<'LINEAS'
+error: video.dibujar() espera un vídeo de juego.video.abrir()
+96x64, 2 s, sonido: verdadero
+dura lo suyo: verdadero
+se repite: verdadero
+parado: verdadero
+llega al final: verdadero
+LINEAS
+python3 -c "
+import struct,sys
+d=open('video.wav','rb').read()[44:]
+m=max(abs(x) for x in struct.unpack('<%dh'%(44100),d[44100:44100+88200]))
+sys.exit(0 if m>500 else 1)" && ok "vídeo: se oye" || mal "el vídeo no suena"
 # lince comprobar lee los guiones; compilar mete dentro el guion con sus dibujos, y solo los que usa
 (cd "$DIR" && "$LINCE" comprobar historia/mal.historia) > salida51.txt 2>&1
 [ $? -eq 1 ] && grep -q 'Error en línea 4' salida51.txt && ok "comprobar lee un .historia" || mal "comprobar con un .historia"

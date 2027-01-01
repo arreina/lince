@@ -1327,6 +1327,7 @@ Aquí no hay nadie.
 | `@ilustracion ola` · `@ilustracion nada` | una imagen a toda pantalla, que se queda en la galería · la quita |
 | `@entra lia alegre izquierda` · `@mueve lia 30` · `@gesto lia triste` · `@sale lia` · `@sale todos` | los personajes. El sitio es `izquierda`, `centro`, `derecha` o de 0 a 100; sin él se reparten |
 | `@musica olas` · `@sonido puerta` · `@voz lia_01` | suenan; `volumen 0.5` detrás. `@musica nada` la calla |
+| `@video intro` | un vídeo `.mpg` a toda pantalla, con su sonido (`volumen 0.5` detrás). Al acabar sigue sola; espacio, clic o Esc se lo saltan |
 | `@espera 1.5` · `@temblor` · `@temblor 12` | para un momento · sacude la pantalla |
 | `@pon amistad = 2` · `@pon amistad + 1` · `@pon llave` | apunta un valor · suma (o resta) · dice que sí |
 | `@si ...` · `@sino si ...` · `@sino` | lo que va debajo con sangría, solo si se cumple |
@@ -1343,6 +1344,7 @@ pone su valor, `[pausa 0.5]` se calla un momento, `[color #ff0000]así[/color]`,
 `imagenes`, `sonidos`, `musica`, `voces` y `recursos`. El de un personaje es `lia_alegre.png` (o
 `lia/alegre.png`), y si no hay, `lia.png`. **Lo que falta no para la historia**: el fondo sale con su
 nombre y el personaje es una silueta, así que se puede escribir entera antes de dibujar nada.
+Un fondo también puede ser un vídeo `.mpg`: se repite, sin sonido.
 
 | Función | Qué hace |
 |---|---|
@@ -1847,6 +1849,30 @@ si juego.colision(juego.caja(pj, x, y, OPCIONES), juego.caja(PINCHO, px, py)) { 
 Para moverse por un mapa de casillas suele ir mejor un rectángulo fijo (el ancho del cuerpo y la
 altura de pie): si la caja cambiara con cada cuadro, al andar el personaje se engancharía en las
 paredes. `caja()` es para los golpes, los pinchos, las monedas y los enemigos.
+
+**Vídeos.** `juego.video` pone un vídeo `.mpg` (MPEG-1 con sonido MP2): una presentación, una escena
+animada o un fondo que se mueve.
+
+```lince
+sea intro = juego.video.abrir("intro.mpg")
+mientras juego.abierto() y no juego.video.acabado(intro) {
+    juego.video.dibujar(intro, 0, 0, {"ancho": juego.ancho(), "alto": juego.alto()})
+    si juego.tecla_pulsada("espacio") { juego.video.parar(intro) }      # saltárselo
+    juego.presentar()
+}
+```
+
+| Función | Qué hace |
+|---|---|
+| `abrir(ruta[, opciones])` | lo lee, parado al principio. Opciones: `repetir` (falso), `volumen` (1; con 0, sin sonido) y `grupo` (`"efectos"`, `"musica"` o `"voces"`). Lleva `"ancho"`, `"alto"` y `"duracion"` |
+| `dibujar(v, x, y[, opciones])` | lo que toca ahora, con las opciones de `dibujar`. Empieza, y suena, la primera vez |
+| `avanzar(v)` | lo mismo sin dibujarlo: después, `v` vale como una imagen |
+| `acabado(v)` · `parar(v)` | si ha llegado al final · lo corta, con su sonido |
+
+Un vídeo sin sonido que se deja de dibujar sigue luego por donde iba. Para convertir un `.mp4`:
+`ffmpeg -i otro.mp4 -c:v mpeg1video -q:v 4 -c:a mp2 -f mpeg intro.mpg` (MPEG-1 pide 24, 25, 30, 50 o 60
+fotogramas por segundo: si se queja, añade `-r 25`). El formato es antiguo y ocupa más que un `.mp4`: unos
+15 a 30 MB por minuto a 1280 × 720. El sonido se carga entero: es para vídeos de unos minutos.
 
 **Huesos.** Un personaje puede ser unas pocas piezas que cuelgan de huesos, en vez de una hoja con
 cada cuadro dibujado: la animación dice cuánto gira cada hueso y en qué segundo, y sale suave a

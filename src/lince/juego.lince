@@ -4610,6 +4610,73 @@ funcion acabada_esqueleto(cualquiera e): logico {
     devolver no _de(cfg, "repetir", verdadero) y juego.tiempo() - e["desde"] >= cfg["segundos"]
 }
 
+# ── Vídeos: juego.video ──
+
+# abrir_video(ruta[, {"repetir", "volumen", "grupo"}]): un vídeo .mpg, parado al
+# principio. Empieza (y suena) la primera vez que se dibuja.
+funcion abrir_video(texto ruta, cualquiera opciones = nulo): diccionario {
+    sea op = _ui_opciones(opciones, ["repetir", "volumen", "grupo"], "video.abrir")
+    sea v = juego._video_abrir(ruta)
+    v["repetir"] = _de(op, "repetir", falso)
+    v["volumen"] = _de(op, "volumen", 1)
+    v["grupo"] = _de(op, "grupo", "efectos")
+    v["desde"] = nulo
+    v["visto"] = nulo
+    v["voz"] = nulo
+    v["acabado"] = falso
+    devolver v
+}
+
+funcion _es_video(cualquiera v, texto fn): nulo {
+    si no (v es diccionario) o no v.contiene("video") { lanzar ErrorTipo("video.{fn}() espera un vídeo de juego.video.abrir()") }
+}
+
+# dibujar_video(v, x, y[, opciones]): lo que toca en este momento, con las
+# opciones de dibujar() ("ancho" y "alto", que le caben a la pantalla...)
+funcion dibujar_video(cualquiera v, numero x = 0, numero y = 0, cualquiera opciones = {}): nulo {
+    _es_video(v, "dibujar")
+    avanzar_video(v)
+    juego.dibujar(v, x, y, opciones)
+}
+
+# Lo mismo, sin dibujarlo: después vale en juego.dibujar() como una imagen
+funcion avanzar_video(cualquiera v): nulo {
+    si v["acabado"] { devolver nulo }
+    si v["desde"] == nulo {
+        v["desde"] = juego.tiempo_real()
+        si v.contiene("sonido") y v["volumen"] > 0 { v["voz"] = juego.reproducir(v, {"volumen": v["volumen"], "grupo": v["grupo"]}) }
+    }
+    # uno sin sonido que se ha dejado de dibujar un rato sigue por donde iba
+    sea ahora = juego.tiempo_real()
+    si v["voz"] == nulo y v["visto"] != nulo y ahora - v["visto"] > 0.5 { v["desde"] = v["desde"] + ahora - v["visto"] }
+    v["visto"] = ahora
+    si juego._video_hasta(v, ahora - v["desde"]) { devolver nulo }
+    si v["repetir"] {
+        juego._video_rebobinar(v)
+        si v["voz"] != nulo { juego.detener(v["voz"]) }
+        v["desde"] = nulo
+        v["visto"] = nulo
+        avanzar_video(v)
+        devolver nulo
+    }
+    v["acabado"] = verdadero
+    juego._video_cerrar(v)
+}
+
+# video_acabado(v): ¿ha llegado al final? (o se ha parado)
+funcion video_acabado(cualquiera v): logico {
+    _es_video(v, "acabado")
+    devolver v["acabado"]
+}
+
+# parar_video(v): lo corta, con su sonido. Para verlo otra vez, abrirlo de nuevo.
+funcion parar_video(cualquiera v): nulo {
+    _es_video(v, "parar")
+    si v["voz"] != nulo { juego.detener(v["voz"]) }
+    v["acabado"] = verdadero
+    juego._video_cerrar(v)
+}
+
 # Lo que suma una animación a un hueso en el segundo t: [ángulo, x, y]
 funcion _huesos_clave(lista claves, numero t, texto nombre_curva): lista {
     sea b = claves[0]

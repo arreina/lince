@@ -1,0 +1,32 @@
+# Vídeos: juego.video, y @video y un vídeo de fondo en una historia
+importar "juego"
+importar "historia"
+
+juego.abrir("video", 192, 108)
+intentar { juego.video.abrir("historia/cuento.historia") } capturar (error e) { escribir("error: {e.mensaje.dividir(":")[0]}") }
+intentar { juego.video.dibujar({"imagen": 1}, 0, 0) } capturar (error e) { escribir("error: {e.mensaje}") }
+sea v = juego.video.abrir("historia/corto.mpg")
+escribir("{v["ancho"]}x{v["alto"]}, {v["duracion"]} s, sonido: {v.contiene("sonido")}")
+sea n = 0
+mientras no juego.video.acabado(v) {
+    n = n + 1
+    juego.limpiar("#000000")
+    juego.video.dibujar(v, 0, 0, {"ancho": 192, "alto": 108})
+    juego.presentar()
+}
+escribir("dura lo suyo: {n > 115 y n < 130}")
+sea otra = juego.video.abrir("historia/corto.mpg", {"repetir": verdadero, "volumen": 0})
+para (i = 0; i < 300; i++) {
+    juego.video.dibujar(otra)
+    juego.presentar()
+}
+escribir("se repite: {no juego.video.acabado(otra)}")
+juego.video.parar(otra)
+escribir("parado: {juego.video.acabado(otra)}")
+
+historia.cargar("historia/cine.historia", {"menu": falso, "velocidad": 900})
+para (i = 0; i < 400; i++) {
+    historia.jugar()
+    juego.presentar()
+}
+escribir("llega al final: {historia.terminada()}")
