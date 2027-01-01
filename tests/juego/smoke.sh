@@ -1144,9 +1144,9 @@ calle puntos=1 resultado=4 evento=nulo fin=falso
 calle puntos=1 resultado=4 evento=nulo fin=verdadero
 final: Paseo
 LINEAS
-tr -d '\r' < salida49.txt > salida49b.txt      # en Windows
-cmp -s espera49.txt salida49b.txt && ok "historia: leer, elegir, contar, volver, guardar, cargar, eventos y final" \
-    || { mal "historia no hace lo que debe"; diff espera49.txt salida49b.txt 2>/dev/null || cat salida49.txt; }
+# en Windows las líneas acaban en \r, y no hay cmp ni diff
+[ "$(cat espera49.txt)" = "$(tr -d '\r' < salida49.txt)" ] && ok "historia: leer, elegir, contar, volver, guardar, cargar, eventos y final" \
+    || { mal "historia no hace lo que debe"; cat salida49.txt; }
 # el menú: la tecla que lo abre no lo cierra, guarda en un hueco y se carga desde la portada
 mkdir -p h/arte h/arte/ana g43
 cp "$DIR/historia/cuento.historia" h/
