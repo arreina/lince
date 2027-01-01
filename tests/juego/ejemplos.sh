@@ -52,6 +52,13 @@ if [ $? -eq 0 ] && [ -z "$salida" ] && grep -q '"mapa": *"bosque"' "$T/partidas/
 else
     echo "  ❌ juegos/la_piedra_del_lince"; echo "$salida" | head -5; fallos=$((fallos+1))
 fi
+# La novela: se juega entera pulsando espacio, y llega a un final
+salida="$(cd "$RAIZ/examples/17_novela" && env LINCE_JUEGO_FOTOGRAMAS=2500 LINCE_JUEGO_PULSAR=espacio,entrar LINCE_JUEGO_ESCRIBIR=Ana timeout 120 "$LINCE" novela.lince 2>&1)"
+if [ $? -eq 0 ] && [ -z "$salida" ] && grep -q '"finales": *\[ *"' <(tr -d '\n' < "$T/partidas/novela_album.json" 2>/dev/null); then
+    echo "  ✅ examples/17_novela (llega a un final)"
+else
+    echo "  ❌ examples/17_novela"; echo "$salida" | head -5; fallos=$((fallos+1))
+fi
 # Probar el equipo: pasa por las cuatro páginas y toca cada sonido
 GUION="10:2:1,40:3:1"; f=60
 for i in $(seq 0 10); do GUION="$GUION,$f:entrar:1,$((f+20)):abajo:1"; f=$((f+30)); done

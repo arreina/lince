@@ -1,0 +1,2364 @@
+# 🐆 Lince — el módulo 'historia': novelas visuales e historias con decisiones.
+#
+# La historia se escribe en un archivo de texto (.historia), como un guion de
+# teatro: quién habla, qué se ve, qué se puede elegir. Este módulo lo lee, lo
+# juega y pone lo que toda novela visual lleva: portada, guardar y cargar,
+# volver atrás, historial, avance automático, saltar lo leído, galería,
+# finales y opciones.
+#
+#   importar "juego"
+#   importar "historia"
+#   juego.abrir("Mi novela", 1280, 720)
+#   historia.cargar("novela.historia")
+#   mientras juego.abierto() {
+#       historia.jugar()
+#       juego.presentar()
+#   }
+#
+# Va dentro del ejecutable (src/lince/incrustar.py) y se carga con
+# 'importar "historia"'. Está escrito entero en Lince, sobre el módulo juego.
+
+importar "juego"
+importar "matematica"
+importar "archivos"
+importar "sistema"
+importar "tiempo"
+
+# ── Lo que hay en un .historia ──
+
+fijo _GLOBALES = ["titulo", "autor", "personaje", "carpeta"]
+fijo _ORDENES = ["fondo", "ilustracion", "musica", "sonido", "voz", "entra", "sale", "mueve", "gesto", "espera",
+    "temblor", "pon", "pregunta", "si", "sino", "evento", "final"]
+fijo _SITIOS = {"izquierda": 0.22, "centro": 0.5, "derecha": 0.78}
+fijo _CARPETAS = ["", "arte/", "imagenes/", "sonido/", "sonidos/", "musica/", "voces/", "recursos/", "recursos/imagenes/", "recursos/sonidos/"]
+fijo _EXT_IMAGEN = [".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga"]
+fijo _EXT_SONIDO = [".ogg", ".wav"]
+fijo _HUECOS = 6
+fijo _COLORES = {"rojo": "#ff6b6b", "verde": "#7bdc8a", "azul": "#7ab8ff", "amarillo": "#ffe066", "naranja": "#ffa94d",
+    "rosa": "#ff9ac8", "morado": "#c79bff", "gris": "#a8adbd", "blanco": "#ffffff", "negro": "#000000"}
+
+sea _h = nulo                # la historia leída
+sea _o = {}                  # las opciones de cargar()
+sea _e = nulo                # dónde va la partida; todo lo que se guarda
+sea _atras = []              # cómo estaba antes de cada frase, para volver
+sea _hist = []               # lo que se ha dicho: [{"quien", "texto"}]
+sea _fase = "nada"           # "portada", "historia", "fin" o "nada"
+sea _capa = nulo             # el menú que tapa la historia, o nulo
+sea _d = nulo                # la frase que se ve (letras, líneas...)
+sea _v = {}                  # lo que se está moviendo: fundidos, entradas
+sea _ajustes = {"velocidad": 45, "espera": 1.5, "saltar_todo": falso}
+sea _vistos = {}             # lo ya leído alguna vez, en esta partida u otra
+sea _album = {"ilustraciones": [], "finales": []}
+sea _auto = falso
+sea _saltando = falso
+sea _oculto = falso
+sea _foco = 0
+sea _botones = 0             # los que se han dibujado en este fotograma
+sea _botones_antes = 0
+sea _clic = falso
+sea _mueve = [0, 0]
+sea _acepta = falso
+sea _antes = 0               # el reloj del fotograma anterior
+sea _voz = nulo
+sea _ruta_voz = nulo
+sea _escrito = ""            # lo que se escribe en @pregunta
+sea _pendiente = nulo        # lo que se hace si se dice que sí en «¿Seguro?»
+sea _guardado = 0            # cuándo fue el último guardado automático
+sea _encontrados = {}        # nombre de recurso -> su ruta, o "" si no está
+sea _imagenes = {}
+sea _fin = nulo
+
+funcion _de(diccionario d, texto c, cualquiera defecto): cualquiera {
+    si d.contiene(c) { devolver d[c] }
+    devolver defecto
+}
+
+# Una copia que no comparte nada con la original
+funcion _copia(cualquiera v): cualquiera {
+    si v es lista {
+        sea r = []
+        para cada cualquiera x en v { r.agregar(_copia(x)) }
+        devolver r
+    }
+    si v es diccionario {
+        sea r = {}
+        para cada cualquiera k en v { r[k] = _copia(v[k]) }
+        devolver r
+    }
+    devolver v
+}
+
+# ── Leer el guion ──
+# Se convierte en una lista de pasos, uno detrás de otro; las ramas son saltos.
+
+sea _p = nulo                # lo que se está leyendo
+
+funcion _problema(numero linea, logico grave, texto mensaje): nulo {
+    _p["problemas"].agregar({"linea": linea, "tipo": si grave { "error" } sino { "aviso" }, "mensaje": mensaje})
+}
+
+funcion _palabras(texto t): lista {
+    sea r = []
+    para cada texto w en t.dividir(" ") { si w.recortar() != "" { r.agregar(w.recortar()) } }
+    devolver r
+}
+
+# Lo que queda tras la primera palabra
+funcion _resto(texto t): texto {
+    sea p = t.posicion(" ")
+    devolver si p < 0 { "" } sino { t.extraer(p + 1, t.longitud()).recortar() }
+}
+
+funcion _sin_comillas(texto t): texto {
+    si t.longitud() >= 2 y t.empieza_con("\"") y t.termina_con("\"") { devolver t.extraer(1, t.longitud() - 1) }
+    devolver t
+}
+
+funcion _letra_de_nombre(texto c): logico {
+    devolver c.es_letra() o c == "_" o (c >= "0" y c <= "9")
+}
+
+funcion _es_nombre(texto t): logico {
+    si t == "" o t.extraer(0, 1).es_numero() { devolver falso }
+    para cada texto c en t { si no _letra_de_nombre(c) { devolver falso } }
+    devolver verdadero
+}
+
+# Las cuentas y condiciones: "amistad > 2 y no se_fue". Un árbol de listas:
+# ["valor", v], ["nombre", n], [operador, a, b] o ["no", a]
+fijo _NIVELES = [["o"], ["y"], ["==", "!=", "<=", ">=", "<", ">", "="], ["+", "-"], ["*", "/"]]
+sea _tk = []
+sea _ti = 0
+
+funcion _trocear(texto t): lista {
+    sea r = []
+    sea i = 0
+    sea n = t.longitud()
+    mientras i < n {
+        sea c = t[i]
+        si c == " " {
+            i = i + 1
+            continuar
+        }
+        si c == "\"" {
+            sea j = i + 1
+            mientras j < n y t[j] != "\"" { j = j + 1 }
+            si j >= n { lanzar ErrorArgumento("falta cerrar las comillas") }
+            r.agregar(["valor", t.extraer(i + 1, j)])
+            i = j + 1
+            continuar
+        }
+        si c >= "0" y c <= "9" {
+            sea j = i
+            mientras j < n y ((t[j] >= "0" y t[j] <= "9") o t[j] == ".") { j = j + 1 }
+            r.agregar(["valor", a_numero(t.extraer(i, j))])
+            i = j
+            continuar
+        }
+        si _letra_de_nombre(c) {
+            sea j = i
+            mientras j < n y _letra_de_nombre(t[j]) { j = j + 1 }
+            sea w = t.extraer(i, j)
+            i = j
+            si ["verdadero", "falso", "sí", "si"].contiene(w) { r.agregar(["valor", w != "falso"]) } sino si ["y", "o", "no"].contiene(w) {
+                r.agregar(["signo", w])
+            } sino {
+                r.agregar(["nombre", w])
+            }
+            continuar
+        }
+        sea dos = si i + 1 < n { t.extraer(i, i + 2) } sino { "" }
+        si ["==", "!=", "<=", ">="].contiene(dos) {
+            r.agregar(["signo", dos])
+            i = i + 2
+        } sino si "+-*/<>=()".contiene(c) {
+            r.agregar(["signo", c])
+            i = i + 1
+        } sino {
+            lanzar ErrorArgumento("no entiendo «{c}»")
+        }
+    }
+    devolver r
+}
+
+funcion _toca(texto signo): logico {
+    devolver _ti < _tk.longitud() y _tk[_ti][0] == "signo" y _tk[_ti][1] == signo
+}
+
+funcion _leer_nivel(numero n): lista {
+    si n == _NIVELES.longitud() { devolver _leer_suelto() }
+    sea a = _leer_nivel(n + 1)
+    mientras verdadero {
+        sea cual = nulo
+        para cada texto s en _NIVELES[n] { si cual == nulo y _toca(s) { cual = s } }
+        si cual == nulo { devolver a }
+        _ti = _ti + 1
+        a = [si cual == "=" { "==" } sino { cual }, a, _leer_nivel(n + 1)]
+    }
+    devolver a
+}
+
+funcion _leer_suelto(): lista {
+    si _toca("no") {
+        _ti = _ti + 1
+        # «x = no»: solo, es que no. Delante de algo, le da la vuelta
+        sea solo = _ti >= _tk.longitud() o (_tk[_ti][0] == "signo" y _tk[_ti][1] != "(" y _tk[_ti][1] != "no")
+        si solo { devolver ["valor", falso] }
+        devolver ["no", _leer_nivel(2)]
+    }
+    si _toca("-") {
+        _ti = _ti + 1
+        devolver ["-", ["valor", 0], _leer_suelto()]
+    }
+    si _toca("(") {
+        _ti = _ti + 1
+        sea a = _leer_nivel(0)
+        si no _toca(")") { lanzar ErrorArgumento("falta cerrar un paréntesis") }
+        _ti = _ti + 1
+        devolver a
+    }
+    si _ti >= _tk.longitud() { lanzar ErrorArgumento("está a medias") }
+    sea k = _tk[_ti]
+    si k[0] == "signo" { lanzar ErrorArgumento("sobra «{k[1]}»") }
+    _ti = _ti + 1
+    devolver k
+}
+
+funcion _leer_cuenta(texto t): lista {
+    _tk = _trocear(t)
+    _ti = 0
+    si _tk.longitud() == 0 { lanzar ErrorArgumento("está vacía") }
+    sea a = _leer_nivel(0)
+    si _ti < _tk.longitud() { lanzar ErrorArgumento("sobra «{_tk[_ti][1]}»") }
+    devolver a
+}
+
+# La cuenta de una línea del guion, o nulo si está mal (y se apunta)
+funcion _cuenta(texto t, numero linea): cualquiera {
+    intentar {
+        sea a = _leer_cuenta(t)
+        _usados(a, linea)
+        devolver a
+    } capturar (error err) {
+        _problema(linea, verdadero, "La cuenta «{t}» {err.mensaje}")
+    }
+    devolver ["valor", falso]
+}
+
+funcion _usados(lista a, numero linea): nulo {
+    si a[0] == "nombre" {
+        si no _p["usados"].contiene(a[1]) { _p["usados"][a[1]] = linea }
+    } sino si a[0] != "valor" {
+        para (i = 1; i < a.longitud(); i++) { _usados(a[i], linea) }
+    }
+}
+
+# Un nombre al que aún no se ha dado valor vale 0 (o falso, o nada)
+funcion _calcular(lista a, diccionario valores): cualquiera {
+    elegir a[0] {
+        caso "valor" { devolver a[1] }
+        caso "nombre" { devolver _de(valores, a[1], 0) }
+        caso "no" { devolver no _si(_calcular(a[1], valores)) }
+        caso "y" { devolver _si(_calcular(a[1], valores)) y _si(_calcular(a[2], valores)) }
+        caso "o" { devolver _si(_calcular(a[1], valores)) o _si(_calcular(a[2], valores)) }
+    }
+    sea x = _calcular(a[1], valores)
+    sea y2 = _calcular(a[2], valores)
+    si a[0] == "==" { devolver _iguales(x, y2) }
+    si a[0] == "!=" { devolver no _iguales(x, y2) }
+    si a[0] == "+" y (x es texto o y2 es texto) { devolver a_texto(x) + a_texto(y2) }
+    sea p = _numero(x)
+    sea q = _numero(y2)
+    elegir a[0] {
+        caso "+" { devolver p + q }
+        caso "-" { devolver p - q }
+        caso "*" { devolver p * q }
+        caso "/" { devolver si q == 0 { 0 } sino { p / q } }
+        caso "<" { devolver p < q }
+        caso ">" { devolver p > q }
+        caso "<=" { devolver p <= q }
+    }
+    devolver p >= q
+}
+
+funcion _si(cualquiera v): logico {
+    si v es logico { devolver v }
+    si v es numero { devolver v != 0 }
+    si v es texto { devolver v != "" }
+    devolver v != nulo
+}
+
+funcion _numero(cualquiera v): numero {
+    si v es numero { devolver v }
+    si v es logico { devolver si v { 1 } sino { 0 } }
+    si v es texto y v.es_numero() { devolver a_numero(v) }
+    devolver 0
+}
+
+funcion _iguales(cualquiera a, cualquiera b): logico {
+    si a es logico o b es logico { devolver _si(a) == _si(b) }
+    si a es texto y b es texto { devolver a == b }
+    si a es texto o b es texto { devolver a_texto(a) == a_texto(b) o (a == 0 y b == "") o (b == 0 y a == "") }
+    devolver a == b
+}
+
+funcion _paso(texto op, numero linea, diccionario mas = {}): diccionario {
+    sea r = {"op": op, "linea": linea}
+    para cada texto k en mas { r[k] = mas[k] }
+    _p["pasos"].agregar(r)
+    devolver r
+}
+
+funcion _sigue(): numero {
+    devolver _p["pasos"].longitud()
+}
+
+funcion _clave(texto seccion): texto {
+    devolver seccion.recortar().minusculas()
+}
+
+# Las líneas con algo, cada una con su número y su sangría
+funcion _lineas_de(texto codigo): lista {
+    sea r = []
+    sea n = 0
+    para cada texto l en codigo.reemplazar("\r", "").reemplazar("\t", "    ").dividir("\n") {
+        n = n + 1
+        sea t = l.recortar()
+        si t == "" o t.empieza_con("#") { continuar }
+        sea s = 0
+        mientras l[s] == " " { s = s + 1 }
+        r.agregar({"n": n, "s": s, "t": t})
+    }
+    devolver r
+}
+
+# Lee las líneas que tienen esa sangría o más
+funcion _bloque(numero sangria): nulo {
+    mientras _p["i"] < _p["lineas"].longitud() {
+        sea l = _p["lineas"][_p["i"]]
+        si l["s"] < sangria { devolver nulo }
+        sea t = l["t"]
+        sea n = l["n"]
+        si t.empieza_con("* ") o t == "*" {
+            _respuestas(l["s"])
+            continuar
+        }
+        _p["i"] = _p["i"] + 1
+        si t.empieza_con("==") {
+            _seccion(t, n, l["s"])
+        } sino si t.empieza_con("->") {
+            _ir(t.extraer(2, t.longitud()).recortar(), n)
+        } sino si t.empieza_con("@") {
+            _orden(t.extraer(1, t.longitud()), n, l["s"])
+        } sino {
+            _frase(t, n)
+        }
+    }
+}
+
+funcion _seccion(texto t, numero n, numero sangria): nulo {
+    sea nombre = t.reemplazar("=", " ").recortar()
+    sea k = _clave(nombre)
+    si nombre == "" { _problema(n, verdadero, "Falta el nombre de la escena: == nombre") } sino si k == "fin" {
+        _problema(n, verdadero, "Una escena no se puede llamar «fin»: -> fin es acabar la historia")
+    } sino si _p["secciones"].contiene(k) {
+        _problema(n, verdadero, "Ya hay otra escena que se llama «{nombre}»")
+    } sino {
+        si sangria > 0 { _problema(n, falso, "La escena «{nombre}» está metida dentro de otra cosa: ponla pegada a la izquierda") }
+        _p["secciones"][k] = {"nombre": nombre, "paso": _sigue(), "linea": n}
+    }
+}
+
+funcion _ir(texto donde, numero n): nulo {
+    si donde == "" {
+        _problema(n, verdadero, "Falta a qué escena ir: -> nombre")
+        devolver nulo
+    }
+    _paso("ir", n, {"a": donde})
+}
+
+# "Lía triste: No me digas" o narración
+funcion _frase(texto t, numero n): nulo {
+    sea quien = nulo
+    sea gesto = nulo
+    sea p = t.posicion(":")
+    si p == 0 { t = _resto(": " + t.extraer(1, t.longitud())) } sino si p > 0 {
+        sea delante = _palabras(t.extraer(0, p))
+        sea k = si delante.longitud() > 0 { delante[0].minusculas() } sino { "" }
+        si delante.longitud() <= 2 y _p["personajes"].contiene(k) {
+            quien = k
+            si delante.longitud() == 2 { gesto = delante[1].minusculas() }
+            t = t.extraer(p + 1, t.longitud()).recortar()
+            _p["personajes"][k]["frases"] = _p["personajes"][k]["frases"] + 1
+        } sino si delante.longitud() == 1 y _es_nombre(k) {
+            _problema(n, falso, "«{delante[0]}» no es ningún personaje. Si lo es, falta @personaje {k}; si es narración, empieza la línea con dos puntos")
+        }
+    }
+    _mirar_texto(t, n)
+    _p["letras"] = _p["letras"] + _palabras(t).longitud()
+    _paso("texto", n, {"quien": quien, "gesto": gesto, "texto": t})
+    si quien != nulo y gesto != nulo { _p["gestos"].agregar([quien, gesto, n]) }
+}
+
+# Lo que va entre llaves dentro de un texto, y las marcas entre corchetes
+funcion _mirar_texto(texto t, numero n): nulo {
+    para cada lista x en _trozos(t) {
+        si x[0] == "cuenta" { _cuenta(x[1], n) }
+        si x[0] == "marca" {
+            sea w = _palabras(x[1].minusculas())
+            si w.longitud() == 0 o no ["pausa", "color", "/color", "lento", "/lento", "tiembla", "/tiembla"].contiene(w[0]) {
+                _problema(n, falso, "No conozco la marca [{x[1]}]: hay [pausa], [color], [lento] y [tiembla]")
+            }
+        }
+    }
+}
+
+# "Hola, {nombre}[pausa 1] ¿qué?" -> [["texto", "Hola, "], ["cuenta", "nombre"], ["marca", "pausa 1"], ...]
+funcion _trozos(texto t): lista {
+    sea r = []
+    sea i = 0
+    sea desde = 0
+    sea n = t.longitud()
+    mientras i < n {
+        sea c = t[i]
+        sea cierra = si c == "\{" { "}" } sino si c == "[" { "]" } sino { nulo }
+        si cierra != nulo {
+            sea j = i + 1
+            mientras j < n y t[j] != cierra { j = j + 1 }
+            si j < n {
+                si i > desde { r.agregar(["texto", t.extraer(desde, i)]) }
+                r.agregar([si c == "[" { "marca" } sino { "cuenta" }, t.extraer(i + 1, j)])
+                i = j + 1
+                desde = i
+                continuar
+            }
+        }
+        i = i + 1
+    }
+    si desde < n { r.agregar(["texto", t.extraer(desde, n)]) }
+    devolver r
+}
+
+# Las líneas con * seguidas, con lo que lleva dentro cada una
+funcion _respuestas(numero sangria): nulo {
+    sea elige = _paso("elegir", _p["lineas"][_p["i"]]["n"], {"respuestas": []})
+    sea salidas = []
+    mientras _p["i"] < _p["lineas"].longitud() {
+        sea l = _p["lineas"][_p["i"]]
+        si l["s"] != sangria o no (l["t"].empieza_con("* ") o l["t"] == "*") { romper }
+        _p["i"] = _p["i"] + 1
+        sea t = l["t"].extraer(1, l["t"].longitud()).recortar()
+        sea ir = nulo
+        sea f = t.posicion("->")
+        si f >= 0 {
+            ir = t.extraer(f + 2, t.longitud()).recortar()
+            t = t.extraer(0, f).recortar()
+        }
+        sea cond = nulo
+        sea c = t.posicion("[si ")
+        si c >= 0 y t.termina_con("]") {
+            cond = _cuenta(t.extraer(c + 4, t.longitud() - 1), l["n"])
+            t = t.extraer(0, c).recortar()
+        }
+        si t == "" { _problema(l["n"], verdadero, "Falta el texto de la respuesta: * Lo que se elige") }
+        _mirar_texto(t, l["n"])
+        elige["respuestas"].agregar({"texto": t, "si": cond, "ir": _sigue(), "linea": l["n"]})
+        si _p["i"] < _p["lineas"].longitud() y _p["lineas"][_p["i"]]["s"] > sangria { _bloque(_p["lineas"][_p["i"]]["s"]) }
+        si ir != nulo { _ir(ir, l["n"]) } sino { salidas.agregar(_paso("salto", l["n"], {"a": 0})) }
+    }
+    para cada diccionario s en salidas { s["a"] = _sigue() }
+    elige["despues"] = _sigue()
+}
+
+funcion _falta(texto orden, texto como, numero n): nulo {
+    _problema(n, verdadero, "A @{orden} le falta algo: @{orden} {como}")
+}
+
+funcion _orden(texto t, numero n, numero sangria): nulo {
+    sea palabras = _palabras(t)
+    sea o1 = si palabras.longitud() > 0 { palabras[0].minusculas() } sino { "" }
+    sea resto = _resto(t)
+    sea w = _palabras(resto)
+    si _GLOBALES.contiene(o1) { devolver nulo }          # ya se leyeron al empezar
+    elegir o1 {
+        caso "fondo" { _orden_imagen(o1, resto, n) }
+        caso "ilustracion" { _orden_imagen(o1, resto, n) }
+        caso "musica" { _orden_sonido(o1, resto, n) }
+        caso "sonido" { _orden_sonido(o1, resto, n) }
+        caso "voz" { _orden_sonido(o1, resto, n) }
+        caso "entra" { _orden_personaje(o1, w, n) }
+        caso "mueve" { _orden_personaje(o1, w, n) }
+        caso "gesto" { _orden_personaje(o1, w, n) }
+        caso "sale" { _orden_personaje(o1, w, n) }
+        caso "espera" {
+            si w.longitud() == 0 o no w[0].es_numero() { _falta(o1, "segundos", n) } sino { _paso(o1, n, {"segundos": a_numero(w[0])}) }
+        }
+        caso "temblor" { _paso(o1, n, {"cuanto": si w.longitud() > 0 y w[0].es_numero() { a_numero(w[0]) } sino { 12 }}) }
+        caso "pon" { _orden_pon(resto, n) }
+        caso "pregunta" {
+            si w.longitud() < 2 o no _es_nombre(w[0]) { _falta(o1, "nombre ¿Cómo te llamas?", n) } sino {
+                _p["puestos"][w[0]] = n
+                _paso(o1, n, {"que": w[0], "texto": _sin_comillas(_resto(resto))})
+            }
+        }
+        caso "evento" {
+            si w.longitud() == 0 { _falta(o1, "nombre", n) } sino {
+                _p["puestos"]["resultado"] = n
+                _paso(o1, n, {"que": w[0], "datos": _resto(resto)})
+            }
+        }
+        caso "final" {
+            sea nombre = _sin_comillas(resto)
+            si nombre == "" { nombre = "Fin" }
+            si no _p["finales"].contiene(nombre) { _p["finales"].agregar(nombre) }
+            _paso(o1, n, {"que": nombre})
+        }
+        caso "si" { _orden_si(resto, n, sangria) }
+        caso "sino" { _problema(n, verdadero, "Este @sino no va detrás de ningún @si con la misma sangría") }
+        otro {
+            sea cual = _parecido(o1, _ORDENES + _GLOBALES)
+            _problema(n, verdadero, "No conozco la orden @{o1}" + (si cual != "" { ": ¿querías decir @{cual}?" } sino { "" }))
+        }
+    }
+}
+
+funcion _orden_imagen(texto o1, texto resto, numero n): nulo {
+    sea w = _palabras(resto)
+    si w.longitud() == 0 {
+        _falta(o1, "nombre", n)
+        devolver nulo
+    }
+    sea seg = _tras(w, "fundido", 0.6)
+    si w.contiene("corte") { seg = 0 }
+    sea nombre = _antes_de(resto, [" fundido", " corte"])
+    _paso(o1, n, {"que": nombre, "segundos": seg})
+    si nombre != "nada" y no nombre.empieza_con("#") { _p["imagenes"].agregar([nombre, n]) }
+    si o1 == "ilustracion" y nombre != "nada" y no _p["ilustraciones"].contiene(nombre) { _p["ilustraciones"].agregar(nombre) }
+}
+
+funcion _orden_sonido(texto o1, texto resto, numero n): nulo {
+    sea w = _palabras(resto)
+    si w.longitud() == 0 {
+        _falta(o1, "nombre", n)
+        devolver nulo
+    }
+    sea nombre = _antes_de(resto, [" volumen"])
+    _paso(o1, n, {"que": nombre, "volumen": _tras(w, "volumen", si o1 == "musica" { 0.6 } sino { 1 })})
+    si nombre != "nada" { _p["sonidos"].agregar([nombre, n]) }
+}
+
+# El número que va detrás de esa palabra, o 'defecto'
+funcion _tras(lista w, texto palabra, numero defecto): numero {
+    sea p = w.posicion(palabra)
+    si p >= 0 y p + 1 < w.longitud() y w[p + 1].es_numero() { devolver a_numero(w[p + 1]) }
+    devolver defecto
+}
+
+funcion _antes_de(texto t, lista palabras): texto {
+    para cada texto p en palabras {
+        sea k = t.posicion(p)
+        si k > 0 { t = t.extraer(0, k) }
+    }
+    devolver _sin_comillas(t.recortar())
+}
+
+funcion _orden_personaje(texto orden, lista w, numero n): nulo {
+    sea quien = si w.longitud() > 0 { w[0].minusculas() } sino { "" }
+    si quien == "" {
+        _falta(orden, "personaje", n)
+        devolver nulo
+    }
+    si orden == "sale" y quien == "todos" {
+        _paso(orden, n, {"quien": quien})
+        devolver nulo
+    }
+    si no _p["personajes"].contiene(quien) {
+        sea cual = _parecido(quien, _p["personajes"].claves())
+        _problema(n, verdadero, "No hay ningún personaje «{quien}»" + (si cual != "" { ": ¿querías decir {cual}?" } sino { ": falta @personaje {quien}" }))
+        devolver nulo
+    }
+    sea sitio = nulo
+    sea gesto = nulo
+    para (i = 1; i < w.longitud(); i++) {
+        sea x = w[i].minusculas()
+        si _SITIOS.contiene(x) { sitio = _SITIOS[x] } sino si x.es_numero() { sitio = matematica.limitar(a_numero(x) / 100, 0, 1) } sino si gesto == nulo y orden != "mueve" {
+            gesto = x
+        } sino si x != "a" y x != "la" y x != "al" {
+            _problema(n, falso, "No sé qué es «{w[i]}» aquí: los sitios son izquierda, centro, derecha o un número de 0 a 100")
+        }
+    }
+    si orden == "mueve" y sitio == nulo {
+        _falta(orden, "{quien} derecha", n)
+        devolver nulo
+    }
+    si orden == "gesto" y gesto == nulo {
+        _falta(orden, "{quien} alegre", n)
+        devolver nulo
+    }
+    si orden == "entra" { _p["personajes"][quien]["sale"] = verdadero }
+    si gesto != nulo { _p["gestos"].agregar([quien, gesto, n]) }
+    _paso(orden, n, {"quien": quien, "gesto": gesto, "sitio": sitio})
+}
+
+# @pon amistad = 3   @pon amistad + 1   @pon tiene_llave
+funcion _orden_pon(texto resto, numero n): nulo {
+    sea i = 0
+    mientras i < resto.longitud() y _letra_de_nombre(resto[i]) { i = i + 1 }
+    sea nombre = resto.extraer(0, i)
+    si no _es_nombre(nombre) {
+        _falta("pon", "amistad = 3", n)
+        devolver nulo
+    }
+    sea cola = resto.extraer(i, resto.longitud()).recortar()
+    _p["puestos"][nombre] = n
+    si cola == "" {
+        _paso("pon", n, {"que": nombre, "valor": ["valor", verdadero]})
+    } sino si cola.empieza_con("=") {
+        _paso("pon", n, {"que": nombre, "valor": _cuenta(cola.extraer(1, cola.longitud()).recortar(), n)})
+    } sino {
+        _paso("pon", n, {"que": nombre, "valor": _cuenta(nombre + " " + cola.reemplazar("+=", "+").reemplazar("-=", "-"), n)})
+    }
+}
+
+funcion _orden_si(texto cond, numero n, numero sangria): nulo {
+    sea salidas = []
+    sea prueba = _paso("si", n, {"si": _cuenta(cond, n), "no": 0})
+    _dentro(sangria, n, "@si")
+    mientras _p["i"] < _p["lineas"].longitud() {
+        sea l = _p["lineas"][_p["i"]]
+        si l["s"] != sangria o no (l["t"] == "@sino" o l["t"].empieza_con("@sino ")) { romper }
+        _p["i"] = _p["i"] + 1
+        salidas.agregar(_paso("salto", l["n"], {"a": 0}))
+        prueba["no"] = _sigue()
+        sea otra = _resto(l["t"])
+        si otra.empieza_con("si ") {
+            prueba = _paso("si", l["n"], {"si": _cuenta(_resto(otra), l["n"]), "no": 0})
+            _dentro(sangria, l["n"], "@sino si")
+        } sino {
+            prueba = {}
+            _dentro(sangria, l["n"], "@sino")
+            romper
+        }
+    }
+    prueba["no"] = _sigue()
+    para cada diccionario s en salidas { s["a"] = _sigue() }
+}
+
+funcion _dentro(numero sangria, numero n, texto que): nulo {
+    si _p["i"] < _p["lineas"].longitud() y _p["lineas"][_p["i"]]["s"] > sangria { _bloque(_p["lineas"][_p["i"]]["s"]) } sino {
+        _problema(n, falso, "No hay nada dentro de este {que}: lo que va dentro lleva más espacios delante")
+    }
+}
+
+# El que más se parece de la lista, o "" si ninguno
+funcion _parecido(texto t, lista entre): texto {
+    sea mejor = ""
+    sea menos = 3
+    para cada texto x en entre {
+        sea d = _distancia(t.minusculas(), x.minusculas())
+        si d < menos y d < t.longitud() {
+            menos = d
+            mejor = x
+        }
+    }
+    devolver mejor
+}
+
+funcion _distancia(texto a, texto b): numero {
+    si matematica.abs(a.longitud() - b.longitud()) > 2 { devolver 9 }
+    sea fila = []
+    para (j = 0; j <= b.longitud(); j++) { fila.agregar(j) }
+    para (i = 1; i <= a.longitud(); i++) {
+        sea nueva = [i]
+        para (j = 1; j <= b.longitud(); j++) {
+            sea cambia = si a[i - 1] == b[j - 1] { 0 } sino { 1 }
+            nueva.agregar(matematica.minimo(matematica.minimo(nueva[j - 1] + 1, fila[j] + 1), fila[j - 1] + cambia))
+        }
+        fila = nueva
+    }
+    devolver fila[b.longitud()]
+}
+
+# Lee un guion entero. Nunca falla: lo que está mal queda en "problemas"
+funcion _leer(texto codigo): diccionario {
+    _p = {"lineas": _lineas_de(codigo), "i": 0, "pasos": [], "secciones": {}, "personajes": {}, "problemas": [], "titulo": "", "autor": "",
+        "carpetas": [], "imagenes": [], "sonidos": [], "gestos": [], "ilustraciones": [], "finales": [], "usados": {}, "puestos": {}, "letras": 0}
+    # primero, lo que vale para toda la historia, esté donde esté
+    para cada diccionario l en _p["lineas"] {
+        si no l["t"].empieza_con("@") { continuar }
+        sea o1 = l["t"].extraer(1, l["t"].longitud())
+        sea resto = _resto(o1)
+        elegir _palabras(o1 + " .")[0].minusculas() {
+            caso "titulo" { _p["titulo"] = _sin_comillas(resto) }
+            caso "autor" { _p["autor"] = _sin_comillas(resto) }
+            caso "carpeta" {
+                si resto != "" { _p["carpetas"].agregar(_sin_comillas(resto) + (si resto.termina_con("/") { "" } sino { "/" })) }
+            }
+            caso "personaje" { _leer_personaje(resto, l["n"]) }
+        }
+    }
+    _bloque(0)
+    _paso("fin", 0)
+    _enlazar()
+    devolver _p
+}
+
+# @personaje lia "Lía Montes" #ff9ac0
+funcion _leer_personaje(texto t, numero n): nulo {
+    sea w = _palabras(t)
+    sea id = si w.longitud() > 0 { w[0].minusculas() } sino { "" }
+    si no _es_nombre(id) {
+        _falta("personaje", "lia \"Lía\" #ff9ac0", n)
+        devolver nulo
+    }
+    si _p["personajes"].contiene(id) { _problema(n, falso, "El personaje «{id}» está dos veces") }
+    sea resto = _resto(t)
+    sea color = nulo
+    sea k = w[w.longitud() - 1]
+    si w.longitud() > 1 y k.empieza_con("#") {
+        color = k
+        resto = resto.extraer(0, resto.longitud() - k.longitud()).recortar()
+        si k.longitud() != 7 y k.longitud() != 4 {
+            _problema(n, falso, "El color «{k}» no es como #ff9ac0")
+            color = nulo
+        }
+    }
+    sea nombre = _sin_comillas(resto)
+    si nombre == "" { nombre = id.extraer(0, 1).mayusculas() + id.extraer(1, id.longitud()) }
+    si color == nulo { color = ["#ffd479", "#8fd3ff", "#ffa3b8", "#a5e8a0", "#cdb4ff", "#ffb787"][_p["personajes"].longitud() % 6] }
+    _p["personajes"][id] = {"nombre": nombre, "color": color, "linea": n, "frases": 0, "sale": falso}
+}
+
+# Los -> nombre, a su sitio; y qué escenas no se alcanzan
+funcion _enlazar(): nulo {
+    sea pasos = _p["pasos"]
+    sea ultimo = pasos.longitud() - 1
+    para cada diccionario s en pasos {
+        si s["op"] != "ir" { continuar }
+        sea k = _clave(s["a"])
+        s["destino"] = s["a"]
+        si k == "fin" { s["a"] = ultimo } sino si _p["secciones"].contiene(k) { s["a"] = _p["secciones"][k]["paso"] } sino {
+            sea nombres = []
+            para cada texto x en _p["secciones"] { nombres.agregar(_p["secciones"][x]["nombre"]) }
+            sea cual = _parecido(s["a"], nombres)
+            _problema(s["linea"], verdadero, "No hay ninguna escena «{s["a"]}»" + (si cual != "" { ": ¿querías decir «{cual}»?" } sino { "" }))
+            s["a"] = ultimo
+        }
+    }
+    sea alcanzados = {}
+    sea cola = [0]
+    mientras cola.longitud() > 0 {
+        sea i = cola[cola.longitud() - 1]
+        cola.eliminar(cola.longitud() - 1)
+        si alcanzados.contiene(i) o i > ultimo { continuar }
+        alcanzados[i] = verdadero
+        sea s = pasos[i]
+        elegir s["op"] {
+            caso "ir" { cola.agregar(s["a"]) }
+            caso "salto" { cola.agregar(s["a"]) }
+            caso "si" {
+                cola.agregar(i + 1)
+                cola.agregar(s["no"])
+            }
+            caso "elegir" {
+                sea fija = falso
+                para cada diccionario r en s["respuestas"] {
+                    cola.agregar(r["ir"])
+                    si r["si"] == nulo { fija = verdadero }
+                }
+                si no fija { cola.agregar(s["despues"]) }
+            }
+            caso "final" {}
+            caso "fin" {}
+            otro { cola.agregar(i + 1) }
+        }
+    }
+    _p["alcanzados"] = alcanzados
+    para cada texto k en _p["secciones"] {
+        sea x = _p["secciones"][k]
+        si no alcanzados.contiene(x["paso"]) { _problema(x["linea"], falso, "A la escena «{x["nombre"]}» no se llega desde ningún sitio") }
+    }
+    para cada texto v en _p["usados"] {
+        si no _p["puestos"].contiene(v) {
+            sea cual = _parecido(v, _p["puestos"].claves())
+            _problema(_p["usados"][v], falso, "«{v}» no cambia nunca: " + (si cual != "" { "¿querías decir {cual}?" } sino { "falta un @pon {v} ..." }))
+        }
+    }
+}
+
+# ── Dónde están los dibujos y los sonidos ──
+
+funcion _buscar(texto nombre, lista extensiones): cualquiera {
+    sea k = nombre + extensiones[0]
+    si _encontrados.contiene(k) { devolver si _encontrados[k] == "" { nulo } sino { _encontrados[k] } }
+    sea carpetas = _h["carpetas"] + _CARPETAS
+    _encontrados[k] = ""
+    para cada texto base en (si _h["base"] == "" { [""] } sino { [_h["base"], ""] }) {
+        para cada texto c en carpetas {
+            sea ruta = base + c + nombre
+            sea tiene = falso
+            para cada texto x en extensiones { si nombre.minusculas().termina_con(x) { tiene = verdadero } }
+            para cada texto x en (si tiene { [""] } sino { extensiones }) {
+                si archivos.existe(ruta + x) y no archivos.es_directorio(ruta + x) {
+                    _encontrados[k] = ruta + x
+                    devolver ruta + x
+                }
+            }
+        }
+    }
+    devolver nulo
+}
+
+# El dibujo de un personaje con ese gesto: lia_alegre, "lia alegre" o lia/alegre;
+# y si no está, lia
+funcion _dibujo_de(texto quien, cualquiera gesto): cualquiera {
+    si gesto != nulo {
+        para cada texto junta en ["_", " ", "/", "-"] {
+            sea r = _buscar(quien + junta + gesto, _EXT_IMAGEN)
+            si r != nulo { devolver r }
+        }
+    }
+    devolver _buscar(quien, _EXT_IMAGEN)
+}
+
+funcion _imagen(cualquiera ruta): cualquiera {
+    si ruta == nulo { devolver nulo }
+    si no _imagenes.contiene(ruta) { _imagenes[ruta] = juego.imagen(ruta) }
+    devolver _imagenes[ruta]
+}
+
+# Los recursos que pide la historia y no están
+funcion _faltan(): nulo {
+    sea dichos = {}
+    para cada lista x en _h["imagenes"] {
+        si no dichos.contiene(x[0]) y _buscar(x[0], _EXT_IMAGEN) == nulo {
+            dichos[x[0]] = 1
+            _h["problemas"].agregar({"linea": x[1], "tipo": "aviso", "mensaje": "No encuentro la imagen «{x[0]}»: mientras tanto se ve su nombre", "falta": x[0]})
+        }
+    }
+    para cada lista x en _h["sonidos"] {
+        si no dichos.contiene("s:" + x[0]) y _buscar(x[0], _EXT_SONIDO) == nulo {
+            dichos["s:" + x[0]] = 1
+            _h["problemas"].agregar({"linea": x[1], "tipo": "aviso", "mensaje": "No encuentro el sonido «{x[0]}»", "falta": x[0]})
+        }
+    }
+    para cada lista x en _h["gestos"] {
+        sea k = x[0] + "_" + x[1]
+        si no dichos.contiene(k) y _h["personajes"][x[0]]["sale"] {
+            dichos[k] = 1
+            sea r = _dibujo_de(x[0], x[1])
+            si r == nulo o r == _buscar(x[0], _EXT_IMAGEN) {
+                _h["problemas"].agregar({"linea": x[2], "tipo": "aviso", "mensaje": "No encuentro el dibujo de {x[0]} «{x[1]}» ({k}.png)", "falta": k})
+            }
+        }
+    }
+}
+
+funcion _abrir(texto ruta, texto fn): nulo {
+    si no archivos.existe(ruta) { lanzar ErrorArgumento("historia.{fn}(): no encuentro '{ruta}'") }
+    sea leida = _leer(archivos.leer(ruta))
+    leida["ruta"] = ruta
+    sea b = -1
+    para (i = 0; i < ruta.longitud(); i++) { si ruta[i] == "/" { b = i } }
+    leida["base"] = si b < 0 { "" } sino { ruta.extraer(0, b + 1) }
+    _h = leida
+    _encontrados = {}
+}
+
+# revisar(ruta): lo que está mal en un guion, sin jugarlo. Una lista de
+# {"linea", "tipo" ("error" o "aviso"), "mensaje"}, en orden.
+funcion revisar(cualquiera ruta): lista {
+    si no (ruta es texto) { lanzar ErrorTipo("historia.revisar() espera la ruta de un .historia") }
+    sea antes = _h
+    _abrir(ruta, "revisar")
+    _faltan()
+    sea r = _h["problemas"].ordenar(funcion(diccionario a, diccionario b): numero { devolver a["linea"] - b["linea"] })
+    si antes != nulo {
+        _h = antes
+        _encontrados = {}
+    }
+    devolver r
+}
+
+# resumen(ruta): lo que hay en un guion, para un editor o para mirarlo: el
+# título, los personajes, las escenas con a dónde lleva cada una, los finales,
+# las ilustraciones y cuántas palabras tiene.
+funcion resumen(cualquiera ruta): diccionario {
+    si no (ruta es texto) { lanzar ErrorTipo("historia.resumen() espera la ruta de un .historia") }
+    sea antes = _h
+    _abrir(ruta, "resumen")
+    _faltan()
+    sea escenas = []
+    sea orden = _h["secciones"].claves()
+    sea primera = si orden.longitud() > 0 { _h["secciones"][orden[0]]["paso"] } sino { _h["pasos"].longitud() - 1 }
+    si primera > 0 { escenas.agregar({"nombre": "", "linea": 1, "paso": 0}) }
+    para cada texto k en orden { escenas.agregar(_copia(_h["secciones"][k])) }
+    para (i = 0; i < escenas.longitud(); i++) {
+        sea x = escenas[i]
+        sea hasta = si i + 1 < escenas.longitud() { escenas[i + 1]["paso"] } sino { _h["pasos"].longitud() }
+        x["va"] = []
+        x["frases"] = 0
+        x["finales"] = []
+        sea cae = falso
+        para (j = x["paso"]; j < hasta; j++) {
+            sea s = _h["pasos"][j]
+            si no _h["alcanzados"].contiene(j) { continuar }
+            si s["op"] == "ir" y no x["va"].contiene(s["destino"]) { x["va"].agregar(s["destino"]) }
+            si s["op"] == "texto" { x["frases"] = x["frases"] + 1 }
+            si s["op"] == "final" { x["finales"].agregar(s["que"]) }
+            # ¿se puede pasar de largo hasta la escena siguiente?
+            si (["ir", "final", "fin"].contiene(s["op"])) { continuar }
+            si (s["op"] == "salto" y s["a"] >= hasta) o (s["op"] == "si" y s["no"] >= hasta) o (s["op"] == "elegir" y s["despues"] >= hasta y s["respuestas"].longitud() == 0) {
+                cae = verdadero
+            }
+            si j == hasta - 1 y s["op"] != "salto" y s["op"] != "elegir" { cae = verdadero }
+        }
+        si cae y i + 1 < escenas.longitud() y no x["va"].contiene(escenas[i + 1]["nombre"]) { x["va"].agregar(escenas[i + 1]["nombre"]) }
+        x.eliminar("paso")
+    }
+    sea gente = []
+    para cada texto k en _h["personajes"] {
+        sea x = _h["personajes"][k]
+        gente.agregar({"id": k, "nombre": x["nombre"], "color": x["color"], "linea": x["linea"], "frases": x["frases"]})
+    }
+    sea r = {"titulo": _h["titulo"], "autor": _h["autor"], "palabras": _h["letras"], "personajes": gente, "escenas": escenas, "finales": _h["finales"],
+        "ilustraciones": _h["ilustraciones"], "nombres": _h["puestos"].claves(),
+        "problemas": _h["problemas"].ordenar(funcion(diccionario a, diccionario b): numero { devolver a["linea"] - b["linea"] })}
+    si antes != nulo {
+        _h = antes
+        _encontrados = {}
+    }
+    devolver r
+}
+
+# ── Cargar y empezar ──
+
+fijo _OPCIONES_CARGAR = ["fuente", "letra", "color", "caja", "acento", "lineas", "velocidad", "menu", "barra", "alto_personajes", "portada",
+    "personajes_apagados", "guardado"]
+
+# cargar(ruta[, opciones]): lee la historia y la deja lista para jugar().
+# Opciones: fuente (la ruta de un .ttf), letra (su tamaño, en píxeles), color,
+# caja y acento (colores de las letras, de la caja y de lo que resalta), lineas
+# (las de la caja, 3), velocidad (letras por segundo, 45), menu (falso: sin
+# portada ni menús, para una escena dentro de otro juego), barra (falso: sin
+# los botones de abajo), alto_personajes (0,85 de la ventana), portada (la
+# imagen de la portada), personajes_apagados (falso: el que calla no se
+# oscurece) y guardado (el nombre con el que se guarda).
+funcion cargar(cualquiera ruta, cualquiera opciones = nulo): nulo {
+    si no (ruta es texto) { lanzar ErrorTipo("historia.cargar() espera la ruta de un .historia") }
+    si opciones == nulo { opciones = {} }
+    si no (opciones es diccionario) { lanzar ErrorTipo("historia.cargar(): las opciones van en un diccionario") }
+    para cada texto c en opciones {
+        si no _OPCIONES_CARGAR.contiene(c) {
+            sea cual = _parecido(c, _OPCIONES_CARGAR)
+            lanzar ErrorArgumento("historia.cargar() no tiene la opción \"{c}\"" + (si cual != "" { ": ¿querías decir \"{cual}\"?" } sino { "" }))
+        }
+    }
+    _abrir(ruta, "cargar")
+    para cada diccionario x en _h["problemas"] {
+        si x["tipo"] == "error" { lanzar ErrorArgumento("{ruta}, línea {x["linea"]}: {x["mensaje"]}") }
+    }
+    _o = opciones
+    _imagenes = {}
+    _letras = {}
+    _ajustes["velocidad"] = _de(_o, "velocidad", 45)
+    sea guardados = juego.cargar_partida(_nombre("ajustes"), {})
+    para cada texto k en guardados { _ajustes[k] = guardados[k] }
+    para cada texto k en ["musica", "efectos", "voces"] { si _ajustes.contiene("volumen_" + k) { juego.volumen(k, _ajustes["volumen_" + k]) } }
+    si _de(_ajustes, "pantalla", falso) y juego.abierto() { juego.pantalla_completa(verdadero) }
+    _vistos = juego.cargar_partida(_nombre("leido"), {})
+    _album = juego.cargar_partida(_nombre("album"), {"ilustraciones": [], "finales": []})
+    _capa = nulo
+    _e = nulo
+    # LINCE_HISTORIA_ESCENA: empezar por esa escena, sin portada (el IDE lo usa en «Probar desde aquí»)
+    sea desde = sistema.entorno("LINCE_HISTORIA_ESCENA", "")
+    si desde != "" y desde != nulo { empezar(desde) } sino si _con_menu() { _fase = "portada" } sino { empezar() }
+}
+
+funcion _con_menu(): logico {
+    devolver _de(_o, "menu", verdadero)
+}
+
+funcion _nombre(texto que): texto {
+    devolver _de(_o, "guardado", "historia") + "_" + que
+}
+
+funcion _hay(texto fn): nulo {
+    si _h == nulo { lanzar ErrorJuego("historia.{fn}(): antes hay que llamar a historia.cargar()") }
+}
+
+# empezar([escena]): desde el principio, o desde esa escena.
+funcion empezar(cualquiera escena = nulo): nulo {
+    _hay("empezar")
+    sea paso = 0
+    si escena != nulo {
+        sea k = _clave(a_texto(escena))
+        si no _h["secciones"].contiene(k) { lanzar ErrorArgumento("historia.empezar(): no hay ninguna escena \"{escena}\"") }
+        paso = _h["secciones"][k]["paso"]
+    }
+    _e = {"paso": paso, "valores": {}, "fondo": nulo, "ilustracion": nulo, "gente": {}, "musica": nulo, "volumen": 0.6, "espera": nulo, "dicho": nulo}
+    _atras = []
+    _hist = []
+    _d = nulo
+    _capa = nulo
+    _auto = falso
+    _saltando = falso
+    _oculto = falso
+    _fase = "historia"
+    _v = {"fondo_antes": nulo, "fondo_desde": -99, "fondo_dura": 0, "gente": {}, "se_van": [], "hasta": 0}
+    _avanzar()
+}
+
+# seguir([valor]): cuando acaba un @evento, para que la historia continúe.
+# El valor queda en «resultado».
+funcion seguir(cualquiera valor = 0): nulo {
+    si _e == nulo o _e["espera"] != "evento" { devolver nulo }
+    _e["valores"]["resultado"] = valor
+    _e["espera"] = nulo
+    _e["paso"] = _e["paso"] + 1
+    _avanzar()
+}
+
+# evento(): el nombre del @evento que está esperando, o nulo · datos(): lo que
+# lleva detrás
+funcion evento(): cualquiera {
+    si _fase != "historia" o _e == nulo o _e["espera"] != "evento" o _capa != nulo { devolver nulo }
+    devolver _h["pasos"][_e["paso"]]["que"]
+}
+
+funcion datos(): texto {
+    si _e == nulo o _e["espera"] != "evento" { devolver "" }
+    devolver _h["pasos"][_e["paso"]]["datos"]
+}
+
+# valor(nombre): lo que vale en la historia (0 si no se le ha dado nada) ·
+# poner(nombre, valor): lo cambia desde el código
+funcion valor(texto nombre): cualquiera {
+    devolver si _e == nulo { 0 } sino { _de(_e["valores"], nombre, 0) }
+}
+
+funcion poner(texto nombre, cualquiera v): nulo {
+    si _e == nulo { lanzar ErrorJuego("historia.poner(): la historia no ha empezado") }
+    _e["valores"][nombre] = v
+}
+
+# terminada(): ¿se ha llegado al final? · escena(): en qué escena va
+funcion terminada(): logico {
+    devolver _fase == "fin" o _fase == "acabada"
+}
+
+funcion escena(): texto {
+    si _e == nulo { devolver "" }
+    devolver _seccion_de(_e["paso"])["nombre"]
+}
+
+funcion final(): cualquiera {
+    devolver _fin
+}
+
+funcion _seccion_de(numero paso): diccionario {
+    sea r = {"nombre": "", "paso": 0}
+    para cada texto k en _h["secciones"] {
+        sea x = _h["secciones"][k]
+        si x["paso"] <= paso y x["paso"] >= r["paso"] { r = x }
+    }
+    devolver r
+}
+
+# ── Avanzar ──
+# Hace los pasos que tocan hasta uno en el que hay que esperar
+
+funcion _avanzar(): nulo {
+    sea vueltas = 0
+    mientras verdadero {
+        vueltas = vueltas + 1
+        si vueltas > 20000 { lanzar ErrorJuego("La historia da vueltas sin parar cerca de la línea {_h["pasos"][_e["paso"]]["linea"]}: falta algo que esperar") }
+        sea s = _h["pasos"][_e["paso"]]
+        elegir s["op"] {
+            caso "ir" {
+                _e["paso"] = s["a"]
+                continuar
+            }
+            caso "salto" {
+                _e["paso"] = s["a"]
+                continuar
+            }
+            caso "si" {
+                _e["paso"] = si _si(_calcular(s["si"], _e["valores"])) { _e["paso"] + 1 } sino { s["no"] }
+                continuar
+            }
+            caso "texto" {
+                si s["gesto"] != nulo y _e["gente"].contiene(s["quien"]) { _e["gente"][s["quien"]]["gesto"] = s["gesto"] }
+                _e["dicho"] = {"quien": s["quien"], "texto": _poner_valores(s["texto"])}
+                _hist.agregar(_e["dicho"])
+                si _hist.longitud() > 200 { _hist.eliminar(0) }
+                _e["espera"] = "texto"
+                _recordar()
+                _decir(falso)
+                devolver nulo
+            }
+            caso "elegir" {
+                si _posibles(s).longitud() == 0 {
+                    _e["paso"] = s["despues"]
+                    continuar
+                }
+                _e["espera"] = "elegir"
+                _foco = 0
+                _saltando = falso
+                _recordar()
+                devolver nulo
+            }
+            caso "espera" {
+                _e["espera"] = "tiempo"
+                _v["hasta"] = juego.tiempo_real() + s["segundos"]
+                devolver nulo
+            }
+            caso "pregunta" {
+                _e["espera"] = "pregunta"
+                _escrito = ""
+                _saltando = falso
+                _recordar()
+                devolver nulo
+            }
+            caso "evento" {
+                _e["espera"] = "evento"
+                _saltando = falso
+                _auto = falso
+                _d = nulo
+                _e["dicho"] = nulo
+                devolver nulo
+            }
+            caso "final" {
+                _acabar(s["que"])
+                devolver nulo
+            }
+            caso "fin" {
+                _acabar(nulo)
+                devolver nulo
+            }
+            otro { _hacer(s) }
+        }
+        _e["paso"] = _e["paso"] + 1
+    }
+}
+
+funcion _hacer(diccionario s): nulo {
+    sea ahora = juego.tiempo_real()
+    elegir s["op"] {
+        caso "pon" { _e["valores"][s["que"]] = _calcular(s["valor"], _e["valores"]) }
+        caso "fondo" {
+            _v["fondo_antes"] = si _e["ilustracion"] != nulo { _e["ilustracion"] } sino { _e["fondo"] }
+            _v["fondo_desde"] = ahora
+            _v["fondo_dura"] = s["segundos"]
+            _e["fondo"] = si s["que"] == "nada" { nulo } sino { s["que"] }
+            _e["ilustracion"] = nulo
+        }
+        caso "ilustracion" {
+            _v["fondo_antes"] = si _e["ilustracion"] != nulo { _e["ilustracion"] } sino { _e["fondo"] }
+            _v["fondo_desde"] = ahora
+            _v["fondo_dura"] = s["segundos"]
+            _e["ilustracion"] = si s["que"] == "nada" { nulo } sino { s["que"] }
+            si s["que"] != "nada" y no _album["ilustraciones"].contiene(s["que"]) {
+                _album["ilustraciones"].agregar(s["que"])
+                juego.guardar_partida(_nombre("album"), _album)
+            }
+        }
+        caso "musica" {
+            _e["musica"] = si s["que"] == "nada" { nulo } sino { s["que"] }
+            _e["volumen"] = s["volumen"]
+            _sonar_musica()
+        }
+        caso "sonido" {
+            sea r = _buscar(s["que"], _EXT_SONIDO)
+            si r != nulo { juego.reproducir(juego.sonido(r), {"volumen": s["volumen"]}) }
+        }
+        caso "voz" { _ruta_voz = _buscar(s["que"], _EXT_SONIDO) }
+        caso "entra" {
+            sea sitio = s["sitio"]
+            si sitio == nulo { sitio = si _e["gente"].contiene(s["quien"]) { _e["gente"][s["quien"]]["sitio"] } sino { _hueco_libre() } }
+            si no _e["gente"].contiene(s["quien"]) { _v["gente"][s["quien"]] = {"desde": ahora, "x": sitio, "luz": 1} }
+            sea gesto = si s["gesto"] == nulo y _e["gente"].contiene(s["quien"]) { _e["gente"][s["quien"]]["gesto"] } sino { s["gesto"] }
+            _e["gente"][s["quien"]] = {"gesto": gesto, "sitio": sitio}
+        }
+        caso "mueve" { si _e["gente"].contiene(s["quien"]) { _e["gente"][s["quien"]]["sitio"] = s["sitio"] } }
+        caso "gesto" { si _e["gente"].contiene(s["quien"]) { _e["gente"][s["quien"]]["gesto"] = s["gesto"] } }
+        caso "sale" {
+            para cada texto k en _e["gente"].claves() {
+                si s["quien"] == "todos" o s["quien"] == k {
+                    _v["se_van"].agregar({"quien": k, "gesto": _e["gente"][k]["gesto"], "sitio": _e["gente"][k]["sitio"], "desde": ahora})
+                    _e["gente"].eliminar(k)
+                }
+            }
+        }
+        caso "temblor" { juego.temblor(s["cuanto"]) }
+    }
+}
+
+funcion _sonar_musica(): nulo {
+    sea r = si _e["musica"] == nulo { nulo } sino { _buscar(_e["musica"], _EXT_SONIDO) }
+    si r == nulo { juego.musica(nulo, {"fundido": 1}) } sino { juego.musica(r, {"volumen": _e["volumen"], "fundido": 1}) }
+}
+
+# El primer sitio donde no hay nadie
+funcion _hueco_libre(): numero {
+    para cada numero x en [0.5, 0.78, 0.22, 0.64, 0.36] {
+        sea libre = verdadero
+        para cada texto k en _e["gente"] { si matematica.abs(_e["gente"][k]["sitio"] - x) < 0.1 { libre = falso } }
+        si libre { devolver x }
+    }
+    devolver 0.5
+}
+
+funcion _posibles(diccionario s): lista {
+    sea r = []
+    para cada diccionario x en s["respuestas"] { si x["si"] == nulo o _si(_calcular(x["si"], _e["valores"])) { r.agregar(x) } }
+    devolver r
+}
+
+funcion _poner_valores(texto t): texto {
+    sea r = ""
+    para cada lista x en _trozos(juego.traducir(t)) {
+        si x[0] == "texto" { r = r + x[1] } sino si x[0] == "marca" { r = r + "[" + x[1] + "]" } sino {
+            intentar {
+                sea v = _calcular(_leer_cuenta(x[1]), _e["valores"])
+                r = r + a_texto(v)
+            } capturar (error err) { r = r + "?" }
+        }
+    }
+    devolver r
+}
+
+funcion _acabar(cualquiera nombre): nulo {
+    _fin = nombre
+    _d = nulo
+    si nombre != nulo y no _album["finales"].contiene(nombre) {
+        _album["finales"].agregar(nombre)
+        juego.guardar_partida(_nombre("album"), _album)
+    }
+    _e["espera"] = "fin"
+    juego.guardar_partida(_nombre("leido"), _vistos)
+    _fase = si _con_menu() { "fin" } sino { "acabada" }
+    si _con_menu() { juego.olvidar_partida(_nombre("auto")) }
+}
+
+# ── Volver atrás, guardar y cargar ──
+
+funcion _recordar(): nulo {
+    _atras.agregar({"e": _copia(_e), "n": _hist.longitud()})
+    si _atras.longitud() > 120 { _atras.eliminar(0) }
+    sea ahora = juego.tiempo_real()
+    si _con_menu() y (ahora - _guardado > 4 o _e["espera"] == "elegir") {
+        _guardado = ahora
+        juego.guardar_partida(_nombre("auto"), _para_guardar())
+    }
+}
+
+# volver(): a la frase de antes. Falso si no la hay.
+funcion volver(): logico {
+    si _e == nulo o _fase != "historia" { devolver falso }
+    sea quedan = _atras.longitud() - 1
+    # en unas respuestas, la de antes es la frase que se está viendo con ellas: una más
+    si quedan > 0 y _e["espera"] == "elegir" y _atras[quedan - 1]["e"]["espera"] == "texto" y _atras[quedan - 1]["n"] == _hist.longitud() { quedan = quedan - 1 }
+    si quedan <= 0 { devolver falso }
+    mientras _atras.longitud() > quedan { _atras.eliminar(_atras.longitud() - 1) }
+    sea x = _atras[quedan - 1]
+    _restaurar(_copia(x["e"]), x["n"])
+    _auto = falso
+    _saltando = falso
+    devolver verdadero
+}
+
+funcion _restaurar(diccionario e, numero n): nulo {
+    sea suena = si _e == nulo { nulo } sino { _e["musica"] }
+    _e = e
+    mientras _hist.longitud() > n { _hist.eliminar(_hist.longitud() - 1) }
+    _v = {"fondo_antes": nulo, "fondo_desde": -99, "fondo_dura": 0, "gente": {}, "se_van": [], "hasta": 0}
+    _fase = "historia"
+    _foco = 0
+    si suena != _e["musica"] { _sonar_musica() }
+    si _e["dicho"] != nulo { _decir(verdadero) } sino { _d = nulo }
+}
+
+funcion _para_guardar(): diccionario {
+    sea sec = _seccion_de(_e["paso"])
+    sea s = _h["pasos"][_e["paso"]]
+    sea ultimas = []
+    para (i = matematica.maximo(0, _hist.longitud() - 40); i < _hist.longitud(); i++) { ultimas.agregar(_hist[i]) }
+    devolver {"v": 1, "e": _copia(_e), "escena": sec["nombre"], "n": _e["paso"] - sec["paso"], "op": s["op"], "texto": _de(s, "texto", ""),
+        "hist": ultimas, "fecha": tiempo.fecha() + " " + tiempo.hora().extraer(0, 5), "frase": si _e["dicho"] == nulo { "" } sino { _limpio(_e["dicho"]["texto"]) }}
+}
+
+# Sin las marcas entre corchetes
+funcion _limpio(texto t): texto {
+    sea r = ""
+    para cada lista x en _trozos(t) { si x[0] == "texto" { r = r + x[1] } }
+    devolver r
+}
+
+# guardar(hueco) · recuperar(hueco): en un hueco con número o nombre. Lo
+# guardado sigue valiendo aunque después se cambie el guion: se busca la misma
+# frase, y si ya no está, el principio de su escena.
+funcion guardar(cualquiera hueco): nulo {
+    si _e == nulo o _fase != "historia" { lanzar ErrorJuego("historia.guardar(): no hay ninguna partida en marcha") }
+    juego.guardar_partida(_nombre(a_texto(hueco)), _para_guardar())
+    juego.guardar_partida(_nombre("leido"), _vistos)
+}
+
+funcion recuperar(cualquiera hueco): logico {
+    _hay("recuperar")
+    sea g = juego.cargar_partida(_nombre(a_texto(hueco)))
+    si g == nulo o no (g es diccionario) o _rota(g) { devolver falso }
+    sea e = g["e"]
+    e["paso"] = _encontrar(g)
+    si e["paso"] < 0 {
+        sea k = _clave(g["escena"])
+        e["paso"] = si _h["secciones"].contiene(k) { _h["secciones"][k]["paso"] } sino { 0 }
+        e["espera"] = nulo
+    }
+    _hist = g["hist"]
+    _atras = []
+    _capa = nulo
+    _restaurar(e, _hist.longitud())
+    si e["espera"] == nulo o e["espera"] == "tiempo" { _avanzar() } sino { _atras.agregar({"e": _copia(_e), "n": _hist.longitud()}) }
+    devolver verdadero
+}
+
+funcion _rota(diccionario g): logico {
+    devolver no g.contiene("e") o no g.contiene("escena") o no g.contiene("n")
+}
+
+funcion _encontrar(diccionario g): numero {
+    sea pasos = _h["pasos"]
+    sea k = _clave(g["escena"])
+    sea base = si _h["secciones"].contiene(k) { _h["secciones"][k]["paso"] } sino { 0 }
+    sea i = base + g["n"]
+    si i < pasos.longitud() y pasos[i]["op"] == g["op"] y _de(pasos[i], "texto", "") == g["texto"] { devolver i }
+    si g["texto"] == "" { devolver -1 }
+    sea mejor = -1
+    para (j = 0; j < pasos.longitud(); j++) {
+        si pasos[j]["op"] == g["op"] y _de(pasos[j], "texto", "") == g["texto"] y (mejor < 0 o matematica.abs(j - i) < matematica.abs(mejor - i)) { mejor = j }
+    }
+    devolver mejor
+}
+
+# ── Las letras ──
+
+sea _letras = {}             # tamaño -> opciones de juego.texto
+
+# Lo que se le pasa a juego.texto para escribir a ese tamaño (1: el normal)
+funcion _letra(numero cuanto, cualquiera color = nulo, texto alinear = "izquierda"): diccionario {
+    sea k = a_texto(cuanto)
+    si no _letras.contiene(k) {
+        sea t = _de(_o, "letra", matematica.redondear(juego.alto() / 24))
+        si _o.contiene("fuente") {
+            _letras[k] = {"fuente": juego.fuente(_o["fuente"], matematica.redondear(t * cuanto))}
+        } sino {
+            _letras[k] = {"escala": matematica.maximo(1, matematica.redondear(t * cuanto / 12))}
+        }
+    }
+    sea r = {"color": si color == nulo { _de(_o, "color", "#f4f2ee") } sino { color }, "alinear": alinear}
+    para cada texto c en _letras[k] { r[c] = _letras[k][c] }
+    devolver r
+}
+
+funcion _alto_letra(numero cuanto): numero {
+    devolver juego.medir_texto("Ág", _letra(cuanto))[1]
+}
+
+funcion _acento(): cualquiera {
+    devolver _de(_o, "acento", "#ffd479")
+}
+
+# Dónde va la caja de texto
+funcion _caja(): diccionario {
+    sea alto_linea = _alto_letra(1) * 1.35
+    sea lineas = _de(_o, "lineas", 3)
+    sea margen = matematica.redondear(juego.ancho() * 0.035)
+    sea pie = si _con_barra() { _alto_letra(0.62) * 1.9 } sino { 0 }
+    sea alto = alto_linea * lineas + _alto_letra(1) * 1.3 + pie
+    devolver {"x": margen, "y": juego.alto() - alto - matematica.redondear(margen * 0.5), "ancho": juego.ancho() - margen * 2, "alto": alto,
+        "linea": alto_linea, "lineas": lineas, "texto_x": margen + _alto_letra(1) * 1.1, "texto_y": juego.alto() - alto - matematica.redondear(margen * 0.5) + _alto_letra(1) * 0.75,
+        "texto_ancho": juego.ancho() - margen * 2 - _alto_letra(1) * 2.2, "pie": pie}
+}
+
+funcion _con_barra(): logico {
+    devolver _con_menu() y _de(_o, "barra", verdadero)
+}
+
+# Prepara la frase: la parte en palabras con su sitio, su color y cuándo sale
+funcion _decir(logico entera): nulo {
+    sea caja = _caja()
+    sea letra = _letra(1)
+    sea hueco = juego.ancho_texto("a a", letra) - juego.ancho_texto("aa", letra)
+    sea partes = []                  # {"t", "x", "linea", "desde", "color", "tiembla"}
+    sea pausas = []
+    sea lentos = []
+    sea color = nulo
+    sea tiembla = falso
+    sea lento = -1
+    sea x = 0
+    sea linea = 0
+    sea n = 0                        # letras hasta ahora
+    sea pegada = falso               # ¿lo que viene va junto a lo anterior?
+    para cada lista tr en _trozos(_e["dicho"]["texto"]) {
+        si tr[0] == "marca" {
+            sea w = _palabras(tr[1].minusculas())
+            elegir si w.longitud() > 0 { w[0] } sino { "" } {
+                caso "pausa" { pausas.agregar({"en": n, "segundos": si w.longitud() > 1 y w[1].es_numero() { a_numero(w[1]) } sino { nulo }}) }
+                caso "color" { color = si w.longitud() > 1 { _de(_COLORES, w[1], w[1]) } sino { _acento() } }
+                caso "/color" { color = nulo }
+                caso "tiembla" { tiembla = verdadero }
+                caso "/tiembla" { tiembla = falso }
+                caso "lento" { lento = n }
+                caso "/lento" {
+                    si lento >= 0 { lentos.agregar([lento, n]) }
+                    lento = -1
+                }
+            }
+            continuar
+        }
+        sea primera = verdadero
+        para cada texto palabra en tr[1].reemplazar("\\n", " \n ").dividir(" ") {
+            si no primera {
+                x = x + hueco
+                pegada = falso
+            }
+            primera = falso
+            si palabra == "" { continuar }
+            si palabra == "\n" {
+                linea = linea + 1
+                x = 0
+                continuar
+            }
+            sea ancho = juego.ancho_texto(palabra, letra)
+            si x > 0 y x + ancho > caja["texto_ancho"] {
+                linea = linea + 1
+                # lo que iba pegado (media palabra de otro color) baja con ella
+                sea baja = 0
+                si pegada {
+                    sea k = partes.longitud() - 1
+                    mientras k > 0 y partes[k]["pegada"] { k = k - 1 }
+                    sea x0 = partes[k]["x"]
+                    si x0 > 0 {
+                        para (j = k; j < partes.longitud(); j++) {
+                            partes[j]["x"] = partes[j]["x"] - x0
+                            partes[j]["linea"] = linea
+                            baja = partes[j]["x"] + juego.ancho_texto(partes[j]["t"], letra)
+                        }
+                    }
+                }
+                x = baja
+            }
+            partes.agregar({"t": palabra, "x": x, "linea": linea, "desde": n, "color": color, "tiembla": tiembla, "pegada": pegada})
+            n = n + palabra.longitud()
+            x = x + ancho
+            pegada = verdadero
+        }
+    }
+    si lento >= 0 { lentos.agregar([lento, n]) }
+    sea paginas = matematica.maximo(1, matematica.techo((linea + 1) / caja["lineas"]))
+    _d = {"partes": partes, "pausas": pausas, "lentos": lentos, "total": n, "letras": 0, "pagina": 0, "paginas": paginas, "lineas": caja["lineas"],
+        "pausa": 0, "parada": falso, "desde": juego.tiempo_real(), "acabada_en": nulo, "leida": falso}
+    sea k = _clave_leido()
+    _d["leida"] = _vistos.contiene(k)
+    si entera {
+        _d["letras"] = n
+        _d["pausas"] = []
+        _d["pagina"] = paginas - 1
+        _d["acabada_en"] = juego.tiempo_real()
+    } sino {
+        _vistos[k] = 1
+        # la voz de esta frase, si la tiene
+        si _voz != nulo { juego.detener(_voz, 0.1) }
+        _voz = si _ruta_voz != nulo { juego.reproducir(juego.sonido(_ruta_voz), {"grupo": "voces"}) } sino { nulo }
+    }
+    _ruta_voz = nulo
+}
+
+# Cómo se apunta que una frase ya se ha leído: su escena y su texto
+funcion _clave_leido(): texto {
+    sea s = _h["pasos"][_e["paso"]]
+    sea t = _de(s, "texto", "")
+    sea suma = 7
+    para cada texto c en t { suma = (suma * 31 + "abcdefghijklmnñopqrstuvwxyzáéíóúü ,.¿?¡!".posicion(c.minusculas()) + 2) % 1000003 }
+    devolver "{_clave(_seccion_de(_e["paso"])["nombre"])}:{suma}:{t.longitud()}"
+}
+
+# Hasta qué letra llega la página que se ve
+funcion _fin_pagina(): numero {
+    sea tope = (_d["pagina"] + 1) * _d["lineas"]
+    sea n = _d["total"]
+    para cada diccionario p en _d["partes"] { si p["linea"] >= tope y p["desde"] < n { n = p["desde"] } }
+    devolver n
+}
+
+funcion _completa(): logico {
+    devolver _d == nulo o _d["letras"] >= _fin_pagina()
+}
+
+funcion _sacar_letras(numero dt): nulo {
+    sea ahora = juego.tiempo_real()
+    si _completa() {
+        si _d["acabada_en"] == nulo { _d["acabada_en"] = ahora }
+        devolver nulo
+    }
+    si _d["parada"] { devolver nulo }
+    si _d["pausa"] > 0 {
+        _d["pausa"] = _d["pausa"] - dt
+        devolver nulo
+    }
+    sea v = _ajustes["velocidad"]
+    para cada lista l en _d["lentos"] { si _d["letras"] >= l[0] y _d["letras"] < l[1] { v = v * 0.3 } }
+    sea hasta = si _ajustes["velocidad"] >= 200 { _fin_pagina() } sino { matematica.minimo(_fin_pagina(), _d["letras"] + v * dt) }
+    si _d["pausas"].longitud() > 0 y _d["pausas"][0]["en"] <= hasta {
+        sea p = _d["pausas"][0]
+        _d["pausas"].eliminar(0)
+        hasta = p["en"]
+        si p["segundos"] == nulo { _d["parada"] = verdadero } sino { _d["pausa"] = p["segundos"] }
+    }
+    _d["letras"] = hasta
+}
+
+# Lo que hace pulsar: termina la frase, pasa de página o sigue
+funcion _pasar(): nulo {
+    si _e["espera"] == "tiempo" {
+        _v["hasta"] = 0
+        devolver nulo
+    }
+    si _e["espera"] != "texto" { devolver nulo }
+    si _d["parada"] {
+        _d["parada"] = falso
+        devolver nulo
+    }
+    si no _completa() {
+        # de golpe, pero sin saltarse las pausas en que hay que pulsar
+        sea hasta = _fin_pagina()
+        _d["pausa"] = 0
+        mientras _d["pausas"].longitud() > 0 y _d["pausas"][0]["en"] < hasta {
+            sea p = _d["pausas"][0]
+            _d["pausas"].eliminar(0)
+            si p["segundos"] == nulo {
+                hasta = p["en"]
+                _d["parada"] = verdadero
+            }
+        }
+        _d["letras"] = hasta
+        devolver nulo
+    }
+    si _d["pagina"] + 1 < _d["paginas"] {
+        _d["pagina"] = _d["pagina"] + 1
+        _d["acabada_en"] = nulo
+        devolver nulo
+    }
+    _e["paso"] = _e["paso"] + 1
+    _e["espera"] = nulo
+    _avanzar()
+}
+
+# ── Jugar: lo que se llama en cada fotograma ──
+
+# jugar(): mueve la historia y la dibuja. En cada fotograma, antes de presentar().
+funcion jugar(): nulo {
+    _hay("jugar")
+    sea ahora = juego.tiempo_real()
+    sea dt = matematica.limitar(ahora - _antes, 0, 0.1)
+    _antes = ahora
+    _clic = juego.clic(1)
+    _botones_antes = _botones
+    _botones = 0
+    _leer_mandos()
+    elegir _fase {
+        caso "portada" { _portada() }
+        caso "historia" { _historia(dt) }
+        caso "fin" { _pantalla_final() }
+    }
+}
+
+funcion _pulsa(lista teclas, lista botones): logico {
+    para cada texto t en teclas { si juego.tecla_pulsada(t) { devolver verdadero } }
+    para cada texto b en botones { si juego.boton_pulsado(b) { devolver verdadero } }
+    devolver falso
+}
+
+sea _palanca = 0
+sea _tapada = falso          # si el menú ya estaba al empezar el fotograma: la tecla que lo abre no lo cierra
+
+funcion _leer_mandos(): nulo {
+    _mueve = [0, 0]
+    si _pulsa(["arriba"], ["arriba"]) { _mueve = [0, -1] }
+    si _pulsa(["abajo"], ["abajo"]) { _mueve = [0, 1] }
+    si _pulsa(["izquierda"], ["izquierda"]) { _mueve = [-1, 0] }
+    si _pulsa(["derecha"], ["derecha"]) { _mueve = [1, 0] }
+    sea eje = juego.eje("izq_y")
+    sea va = si eje > 0.6 { 1 } sino si eje < -0.6 { -1 } sino { 0 }
+    si va != _palanca y va != 0 { _mueve = [0, va] }
+    _palanca = va
+    _acepta = _pulsa(["entrar", "espacio"], ["a"])
+}
+
+funcion _historia(numero dt): nulo {
+    _tapada = _capa != nulo
+    si _capa == nulo y _e["espera"] != "evento" { _atender(dt) }
+    si _fase != "historia" { devolver nulo }
+    _dibujar_escena(_e, 0, 0, juego.ancho(), juego.alto(), falso)
+    si _e["espera"] == "evento" { devolver nulo }
+    si no _oculto {
+        si _capa == nulo {
+            si _d != nulo { _dibujar_caja() }
+            si _e["espera"] == "elegir" { _dibujar_respuestas() }
+            si _fase == "historia" y _e["espera"] == "pregunta" { _dibujar_pregunta() }
+        }
+    }
+    si _capa != nulo { _dibujar_capa() }
+}
+
+# ¿Detrás de esta frase vienen unas respuestas (o una pregunta)?
+funcion _viene_elegir(): logico {
+    sea i = _e["paso"] + 1
+    mientras _h["pasos"][i]["op"] == "pon" { i = i + 1 }
+    devolver _h["pasos"][i]["op"] == "elegir" o _h["pasos"][i]["op"] == "pregunta"
+}
+
+funcion _atender(numero dt): nulo {
+    # lo que se ve de fondo, sin la caja: con H de «ocultar» (o el botón central)
+    si _oculto {
+        si _clic o _acepta o _pulsa(["escape", "tab"], ["b"]) o juego.clic(2) { _oculto = falso }
+        devolver nulo
+    }
+    si _d != nulo { _sacar_letras(dt) }
+    si _e["espera"] == "pregunta" {
+        si _con_menu() y (_pulsa(["escape"], ["inicio"]) o juego.clic(3)) { _poner_capa("menu") }
+        devolver nulo
+    }
+    si _pulsa(["pageup", "borrar"], ["lb"]) o juego.rueda() > 0 {
+        volver()
+        devolver nulo
+    }
+    si _con_menu() {
+        si _pulsa(["escape"], ["b", "inicio"]) o juego.clic(3) {
+            _poner_capa("menu")
+            devolver nulo
+        }
+        si _pulsa(["h"], ["y"]) { _poner_capa("historial") }
+        si _pulsa(["tab"], ["x"]) o juego.clic(2) {
+            _oculto = verdadero
+            devolver nulo
+        }
+    }
+    si _pulsa(["a"], []) { _auto = no _auto }
+    si _pulsa(["s"], ["rb"]) { _saltando = no _saltando }
+    # los botones de abajo van antes que pulsar para seguir: se quedan con su clic
+    si _con_barra() y _d != nulo { _mirar_barra() }
+    si _capa != nulo o _fase != "historia" { devolver nulo }
+
+    sea corre = _saltando o juego.tecla("ctrl")
+    si _e["espera"] == "texto" {
+        # si detrás vienen las respuestas, salen solas al acabar la frase
+        sea toca_elegir = _viene_elegir()
+        si _completa() y _d["pagina"] + 1 == _d["paginas"] y toca_elegir {
+            _e["paso"] = _e["paso"] + 1
+            _clic = falso
+            _acepta = falso
+            _avanzar()
+            devolver nulo
+        }
+        si corre y (_d["leida"] o _ajustes["saltar_todo"]) {
+            si juego.tiempo_real() - _d["desde"] > 0.05 {
+                _d["letras"] = _d["total"]
+                _d["pausas"] = []
+                _d["parada"] = falso
+                _d["pagina"] = _d["paginas"] - 1
+                si no toca_elegir { _pasar() }
+            }
+            devolver nulo
+        }
+        si corre y _saltando { _saltando = falso }
+        si _auto y _completa() y _d["acabada_en"] != nulo y (_voz == nulo o no juego.sonando(_voz)) {
+            si juego.tiempo_real() - _d["acabada_en"] > _ajustes["espera"] * (0.5 + _d["total"] / (60 * _d["paginas"])) { _pasar() }
+            si _fase != "historia" { devolver nulo }
+        }
+    }
+    si _e["espera"] == "tiempo" y (juego.tiempo_real() >= _v["hasta"] o corre) {
+        _e["paso"] = _e["paso"] + 1
+        _e["espera"] = nulo
+        _avanzar()
+        devolver nulo
+    }
+    si _clic o _acepta {
+        _auto = falso
+        _saltando = falso
+        _pasar()
+    }
+}
+
+# ── Dibujar la escena ──
+# También en pequeño, para los huecos de guardar: por eso lleva su rectángulo
+
+funcion _dibujar_fondo(cualquiera que, numero x, numero y, numero ancho, numero alto, numero alfa): nulo {
+    si que == nulo { devolver nulo }
+    si que.empieza_con("#") {
+        juego.rectangulo(x, y, ancho, alto, _con_alfa(que, alfa))
+        devolver nulo
+    }
+    sea i = _imagen(_buscar(que, _EXT_IMAGEN))
+    si i == nulo {                       # aún no hay dibujo: un color y su nombre
+        juego.rectangulo(x, y, ancho, alto, [46, 52, 78, alfa])
+        si ancho > 400 { juego.texto(que, x + ancho / 2, y + alto * 0.2, _letra(1, [150, 160, 200, alfa], "centro")) }
+        devolver nulo
+    }
+    # que llene el hueco sin deformarse: lo que sobra se recorta por igual
+    sea escala = matematica.maximo(ancho / i["ancho"], alto / i["alto"])
+    sea rw = ancho / escala
+    sea rh = alto / escala
+    juego.dibujar(i, x, y, {"ancho": ancho, "alto": alto, "alfa": alfa, "recorte": [(i["ancho"] - rw) / 2, (i["alto"] - rh) / 2, rw, rh]})
+}
+
+funcion _hex(texto h): numero {
+    devolver "0123456789abcdef".posicion(h[0].minusculas()) * 16 + "0123456789abcdef".posicion(h[1].minusculas())
+}
+
+funcion _con_alfa(cualquiera color, numero alfa): lista {
+    si color es lista { devolver [color[0], color[1], color[2], alfa] }
+    sea c = color
+    si c.longitud() == 4 { c = "#" + c[1] + c[1] + c[2] + c[2] + c[3] + c[3] }
+    devolver [_hex(c.extraer(1, 3)), _hex(c.extraer(3, 5)), _hex(c.extraer(5, 7)), alfa]
+}
+
+funcion _dibujar_escena(diccionario e, numero x, numero y, numero ancho, numero alto, logico quieta): nulo {
+    sea ahora = juego.tiempo_real()
+    sea ve = si e["ilustracion"] != nulo { e["ilustracion"] } sino { e["fondo"] }
+    si _con_menu() o quieta { juego.rectangulo(x, y, ancho, alto, "#0b0d16") }
+    sea parte = si quieta o _v["fondo_dura"] <= 0 { 1 } sino { matematica.limitar((ahora - _v["fondo_desde"]) / _v["fondo_dura"], 0, 1) }
+    si parte < 1 { _dibujar_fondo(_v["fondo_antes"], x, y, ancho, alto, si ve == nulo { 255 * (1 - parte) } sino { 255 }) }
+    _dibujar_fondo(ve, x, y, ancho, alto, 255 * parte)
+    si e["ilustracion"] != nulo { devolver nulo }
+    si quieta {
+        para cada texto k en e["gente"] { _dibujar_personaje(k, e["gente"][k]["gesto"], e["gente"][k]["sitio"], x, y, ancho, alto, 255, 1) }
+        devolver nulo
+    }
+    # los que se van, apagándose
+    sea quedan = []
+    para cada diccionario s en _v["se_van"] {
+        sea a = 1 - (ahora - s["desde"]) / 0.35
+        si a > 0 {
+            _dibujar_personaje(s["quien"], s["gesto"], s["sitio"], x, y, ancho, alto, 255 * a, 1)
+            quedan.agregar(s)
+        }
+    }
+    _v["se_van"] = quedan
+    sea habla = si e["dicho"] != nulo y e["dicho"]["quien"] != nulo y e["gente"].contiene(e["dicho"]["quien"]) { e["dicho"]["quien"] } sino { nulo }
+    para cada texto k en e["gente"] {
+        sea g = e["gente"][k]
+        si no _v["gente"].contiene(k) { _v["gente"][k] = {"desde": -99, "x": g["sitio"], "luz": 1} }
+        sea m = _v["gente"][k]
+        m["x"] = m["x"] + (g["sitio"] - m["x"]) * 0.14
+        sea luz = si habla == nulo o habla == k o no _de(_o, "personajes_apagados", verdadero) { 1 } sino { 0.62 }
+        m["luz"] = m["luz"] + (luz - m["luz"]) * 0.15
+        sea a = matematica.limitar((ahora - m["desde"]) / 0.35, 0, 1)
+        sea lado = si g["sitio"] < 0.5 { -1 } sino { 1 }
+        _dibujar_personaje(k, g["gesto"], m["x"] + (1 - a) * (1 - a) * 0.05 * lado, x, y, ancho, alto, 255 * a, m["luz"])
+    }
+}
+
+funcion _dibujar_personaje(texto quien, cualquiera gesto, numero sitio, numero x, numero y, numero ancho, numero alto, numero alfa, numero luz): nulo {
+    sea cx = x + ancho * sitio
+    sea h = alto * _de(_o, "alto_personajes", 0.85)
+    sea i = _imagen(_dibujo_de(quien, gesto))
+    sea l = 255 * luz
+    si i != nulo {
+        sea w = i["ancho"] * h / i["alto"]
+        juego.dibujar(i, cx - w / 2, y + alto - h, {"ancho": w, "alto": h, "alfa": alfa, "color": [l, l, l]})
+        devolver nulo
+    }
+    # aún no hay dibujo: una silueta de su color, con su nombre
+    sea p = _h["personajes"][quien]
+    sea c = _con_alfa(p["color"], alfa)
+    c = [c[0] * luz, c[1] * luz, c[2] * luz, alfa]
+    sea r = h * 0.13
+    juego.circulo(cx, y + alto - h + r * 1.4, r, c)
+    juego.circulo(cx, y + alto - h + r * 4.4, r * 1.75, c)
+    juego.rectangulo(cx - r * 1.75, y + alto - h + r * 4.4, r * 3.5, h - r * 4.4, c)
+    si ancho > 400 {
+        juego.texto(p["nombre"], cx, y + alto - h + r * 3.4, _letra(0.8, [20, 22, 36, alfa], "centro"))
+        si gesto != nulo { juego.texto(gesto, cx, y + alto - h + r * 3.4 + _alto_letra(0.8) * 1.2, _letra(0.62, [20, 22, 36, alfa], "centro")) }
+    }
+}
+
+# ── La caja de texto ──
+
+funcion _panel(numero x, numero y, numero ancho, numero alto, cualquiera color): nulo {
+    # esquinas redondeadas, sin que se pisen los trozos (con transparencia se notaría)
+    sea r = matematica.minimo(matematica.redondear(juego.alto() * 0.018), matematica.piso(alto / 2))
+    juego.rectangulo(x, y + r, ancho, alto - r * 2, color)
+    para (i = 0; i < r; i++) {
+        sea mete = r - matematica.raiz(r * r - (r - i - 0.5) * (r - i - 0.5))
+        juego.rectangulo(x + mete, y + i, ancho - mete * 2, 1, color)
+        juego.rectangulo(x + mete, y + alto - 1 - i, ancho - mete * 2, 1, color)
+    }
+}
+
+funcion _color_caja(): cualquiera {
+    devolver _de(_o, "caja", [18, 20, 38, 225])
+}
+
+funcion _dibujar_caja(): nulo {
+    sea caja = _caja()
+    _panel(caja["x"], caja["y"], caja["ancho"], caja["alto"], _color_caja())
+    sea dicho = _e["dicho"]
+    si dicho != nulo y dicho["quien"] != nulo {
+        sea p = _h["personajes"][dicho["quien"]]
+        sea nombre = _poner_valores(p["nombre"])
+        sea le = _letra(1, p["color"])
+        sea w = juego.ancho_texto(nombre, le) + _alto_letra(1) * 1.2
+        sea hn = _alto_letra(1) * 1.35
+        _panel(caja["x"] + _alto_letra(1) * 0.5, caja["y"] - hn * 0.72, w, hn, _solido(_color_caja()))
+        juego.texto(nombre, caja["x"] + _alto_letra(1) * 1.1, caja["y"] - hn * 0.72 + _alto_letra(1) * 0.17, le)
+    }
+    sea n = matematica.piso(_d["letras"])
+    sea primera = _d["pagina"] * _d["lineas"]
+    sea tiempo_ahora = juego.tiempo_real()
+    para cada diccionario p en _d["partes"] {
+        si p["linea"] < primera o p["linea"] >= primera + _d["lineas"] o p["desde"] >= n { continuar }
+        sea t = si p["desde"] + p["t"].longitud() > n { p["t"].extraer(0, n - p["desde"]) } sino { p["t"] }
+        sea x = caja["texto_x"] + p["x"]
+        sea y = caja["texto_y"] + (p["linea"] - primera) * caja["linea"]
+        si p["tiembla"] {
+            x = x + matematica.seno(tiempo_ahora * 41 + p["desde"]) * 1.6
+            y = y + matematica.coseno(tiempo_ahora * 47 + p["desde"] * 2) * 1.6
+        }
+        juego.texto(t, x, y, _letra(1, p["color"]))
+    }
+    si _e["espera"] == "texto" y (_completa() o _d["parada"]) y _capa == nulo {        # el triangulito de «sigue»
+        sea s = _alto_letra(1) * 0.3
+        sea tx = caja["x"] + caja["ancho"] - _alto_letra(1) * 1.1
+        sea ty = caja["y"] + caja["alto"] - caja["pie"] - _alto_letra(1) * 0.75 + matematica.seno(tiempo_ahora * 5) * s * 0.3
+        juego.poligono([[tx - s, ty], [tx + s, ty], [tx, ty + s * 1.2]], _acento())
+    }
+    si _con_barra() { _dibujar_barra(caja) }
+}
+
+funcion _solido(cualquiera color): cualquiera {
+    si color es lista { devolver [color[0], color[1], color[2], 255] }
+    devolver si color.longitud() == 9 { color.extraer(0, 7) } sino { color }
+}
+
+fijo _BARRA = [["Atrás", "atras"], ["Historial", "historial"], ["Auto", "auto"], ["Saltar", "saltar"], ["Guardar", "guardar"], ["Cargar", "cargar"], ["Menú", "menu"]]
+
+# En una pantalla estrecha no caben todos: lo que falta también está en el Menú
+funcion _sitios_barra(diccionario caja): lista {
+    sea r = _poner_barra(caja, _BARRA)
+    sea ultimo = r[r.longitud() - 1]
+    si ultimo["x"] + ultimo["ancho"] <= caja["x"] + caja["ancho"] - _alto_letra(0.62) { devolver r }
+    devolver _poner_barra(caja, [_BARRA[0], _BARRA[2], _BARRA[3], _BARRA[6]])
+}
+
+funcion _poner_barra(diccionario caja, lista cuales): lista {
+    sea r = []
+    sea le = _letra(0.62)
+    sea x = caja["texto_x"]
+    para cada lista b en cuales {
+        sea w = juego.ancho_texto(juego.traducir(b[0]), le)
+        r.agregar({"x": x, "ancho": w, "y": caja["y"] + caja["alto"] - caja["pie"], "alto": caja["pie"], "que": b[1], "t": juego.traducir(b[0])})
+        x = x + w + _alto_letra(0.62) * 1.5
+    }
+    devolver r
+}
+
+funcion _encima(diccionario b): logico {
+    sea p = juego.raton()
+    sea m = _alto_letra(0.62) * 0.7
+    devolver p[0] >= b["x"] - m y p[0] <= b["x"] + b["ancho"] + m y p[1] >= b["y"] y p[1] <= b["y"] + b["alto"] + m
+}
+
+funcion _mirar_barra(): nulo {
+    si no _clic { devolver nulo }
+    para cada diccionario b en _sitios_barra(_caja()) {
+        si no _encima(b) { continuar }
+        _clic = falso
+        elegir b["que"] {
+            caso "atras" { volver() }
+            caso "auto" { _auto = no _auto }
+            caso "saltar" { _saltando = no _saltando }
+            otro { _poner_capa(b["que"]) }
+        }
+        devolver nulo
+    }
+}
+
+funcion _dibujar_barra(diccionario caja): nulo {
+    para cada diccionario b en _sitios_barra(caja) {
+        sea puesto = (b["que"] == "auto" y _auto) o (b["que"] == "saltar" y _saltando)
+        sea color = si puesto { _acento() } sino si _capa == nulo y _encima(b) { "#ffffff" } sino { [178, 182, 204, 190] }
+        juego.texto(b["t"], b["x"], b["y"] + _alto_letra(0.62) * 0.25, _letra(0.62, color))
+    }
+}
+
+# ── Botones ──
+# Con el ratón, el dedo, el teclado o el mando. Cada uno se dibuja y dice si
+# se ha pulsado; el teclado va de uno a otro en el orden en que se dibujan.
+
+funcion _boton(texto t, numero x, numero y, numero ancho, numero alto, diccionario mas = {}): logico {
+    sea cual = _botones
+    _botones = _botones + 1
+    sea p = juego.raton()
+    sea dentro = p[0] >= x y p[0] <= x + ancho y p[1] >= y y p[1] <= y + alto
+    sea mov = juego.movimiento_raton()
+    si dentro y (mov[0] != 0 o mov[1] != 0 o _clic) { _foco = cual }
+    sea activo = _foco == cual
+    _panel(x, y, ancho, alto, si activo { _con_alfa(_acento(), 235) } sino { _de(mas, "fondo", [30, 34, 60, 225]) })
+    si t != "" {
+        sea cuanto = _de(mas, "letra", 1)
+        sea le = _letra(cuanto, si activo { "#1a1626" } sino { nulo }, "centro")
+        le["ancho"] = ancho - _alto_letra(1)
+        sea h = juego.medir_texto(t, le)[1]
+        juego.texto(t, x + ancho / 2, y + (alto - h) / 2, le)
+    }
+    si (dentro y _clic) o (activo y _acepta) {
+        _clic = falso
+        _acepta = falso
+        juego.efecto("clic", {"volumen": 0.15})
+        devolver verdadero
+    }
+    devolver falso
+}
+
+# Mueve el foco según las flechas. 'columnas': cuántos botones hay por fila
+funcion _mover_foco(numero columnas = 1): nulo {
+    sea n = _botones_antes
+    si n <= 0 { devolver nulo }
+    sea paso = si columnas == 1 { _mueve[0] + _mueve[1] } sino { _mueve[0] + _mueve[1] * columnas }
+    si paso == 0 { devolver nulo }
+    # en una lista se da la vuelta; en una cuadrícula, no
+    _foco = si columnas == 1 { (_foco + paso + n) % n } sino { matematica.limitar(_foco + paso, 0, n - 1) }
+}
+
+funcion _dibujar_respuestas(): nulo {
+    sea s = _h["pasos"][_e["paso"]]
+    sea ps = _posibles(s)
+    _mover_foco()
+    sea ancho = juego.ancho() * 0.6
+    sea alto = _alto_letra(1) * 2
+    sea hueco = _alto_letra(1) * 0.55
+    sea total = ps.longitud() * (alto + hueco) - hueco
+    sea arriba = matematica.maximo(juego.alto() * 0.04, (_caja()["y"] - _alto_letra(1) - total) / 2)
+    para cada diccionario r en ps {
+        si _boton(_limpio(_poner_valores(r["texto"])), (juego.ancho() - ancho) / 2, arriba, ancho, alto) {
+            _hist.agregar({"quien": nulo, "texto": "»  " + _limpio(_poner_valores(r["texto"]))})
+            _e["paso"] = r["ir"]
+            _e["espera"] = nulo
+            _avanzar()
+            devolver nulo
+        }
+        arriba = arriba + alto + hueco
+    }
+}
+
+funcion _dibujar_pregunta(): nulo {
+    sea s = _h["pasos"][_e["paso"]]
+    _escrito = juego.editar(_escrito, 24)
+    sea ancho = juego.ancho() * (si juego.ancho() > juego.alto() { 0.5 } sino { 0.92 })
+    sea x = (juego.ancho() - ancho) / 2
+    sea u = _alto_letra(1)
+    sea y = (_caja()["y"] - u * 7) / 2
+    _panel(x, y, ancho, u * 7, _solido(_color_caja()))
+    sea pregunta = _poner_valores(s["texto"])
+    sea cabe = (ancho - u * 2) / juego.ancho_texto(pregunta, _letra(1))
+    juego.texto(pregunta, juego.ancho() / 2, y + u * 0.8, _letra(si cabe < 1 { cabe } sino { 1 }, nulo, "centro"))
+    juego.rectangulo(x + u, y + u * 2.5, ancho - u * 2, u * 1.6, [255, 255, 255, 28])
+    juego.texto(_escrito, juego.ancho() / 2, y + u * 2.75, _letra(1, _acento(), "centro"))
+    si juego.tiempo_real() * 2 % 2 < 1 {
+        juego.rectangulo(juego.ancho() / 2 + juego.ancho_texto(_escrito, _letra(1)) / 2 + u * 0.1, y + u * 2.72, matematica.maximo(2, u * 0.08), u * 1.05, _acento())
+    }
+    # el espacio se escribe: aquí solo acepta entrar
+    _acepta = _pulsa(["entrar"], ["a"])
+    _foco = 0
+    si _boton(juego.traducir("Aceptar"), juego.ancho() / 2 - u * 4, y + u * 4.8, u * 8, u * 1.6) y _escrito.recortar() != "" {
+        _e["valores"][s["que"]] = _escrito.recortar()
+        _e["paso"] = _e["paso"] + 1
+        _e["espera"] = nulo
+        _avanzar()
+    }
+}
+
+# ── La portada y el final ──
+
+funcion _imagen_portada(): cualquiera {
+    si _o.contiene("portada") { devolver _o["portada"] }
+    si _buscar("portada", _EXT_IMAGEN) != nulo { devolver "portada" }
+    para cada diccionario s en _h["pasos"] { si s["op"] == "fondo" y s["que"] != "nada" { devolver s["que"] } }
+    devolver nulo
+}
+
+funcion _hay_guardados(): logico {
+    para (i = 1; i <= _HUECOS; i++) { si juego.cargar_partida(_nombre(a_texto(i))) != nulo { devolver verdadero } }
+    devolver falso
+}
+
+sea _hay_auto = nulo         # se mira una vez al entrar en la portada, no en cada fotograma
+sea _hay_huecos = falso
+
+funcion _portada(): nulo {
+    _tapada = _capa != nulo
+    si _hay_auto == nulo {
+        _hay_auto = juego.cargar_partida(_nombre("auto")) != nulo
+        _hay_huecos = _hay_guardados()
+        _foco = 0
+    }
+    juego.limpiar("#0b0d16")
+    _dibujar_fondo(_imagen_portada(), 0, 0, juego.ancho(), juego.alto(), 255)
+    si _capa != nulo {
+        _dibujar_capa()
+        devolver nulo
+    }
+    sea u = _alto_letra(1)
+    sea titulo = juego.traducir(si _h["titulo"] == "" { "Historia sin título" } sino { _h["titulo"] })
+    sea cuanto = 2.6
+    mientras cuanto > 1.2 y juego.ancho_texto(titulo, _letra(cuanto)) > juego.ancho() * 0.9 { cuanto = cuanto - 0.4 }
+    juego.texto(titulo, juego.ancho() / 2 + 3, juego.alto() * 0.1 + 4, _letra(cuanto, [10, 12, 24, 200], "centro"))
+    juego.texto(titulo, juego.ancho() / 2, juego.alto() * 0.1, _letra(cuanto, "#ffffff", "centro"))
+    si _h["autor"] != "" { juego.texto(_h["autor"], juego.ancho() / 2, juego.alto() * 0.1 + _alto_letra(cuanto) * 1.45, _letra(0.8, [235, 235, 245, 230], "centro")) }
+
+    sea filas = []
+    si _hay_auto { filas.agregar("Continuar") }
+    filas.agregar("Empezar")
+    si _hay_huecos { filas.agregar("Cargar") }
+    si _h["ilustraciones"].longitud() + _h["finales"].longitud() > 0 { filas.agregar("Galería") }
+    filas.agregar("Opciones")
+    filas.agregar("Salir")
+    _mover_foco()
+    sea ancho = u * 11
+    sea alto = u * 1.75
+    sea y = juego.alto() * 0.93 - filas.longitud() * alto * 1.22
+    para cada texto f en filas {
+        si _boton(juego.traducir(f), (juego.ancho() - ancho) / 2, y, ancho, alto) {
+            _hay_auto = nulo
+            elegir f {
+                caso "Continuar" { si no recuperar("auto") { empezar() } }
+                caso "Empezar" { empezar() }
+                caso "Cargar" { _poner_capa("cargar") }
+                caso "Galería" { _poner_capa("galeria") }
+                caso "Opciones" { _poner_capa("opciones") }
+                caso "Salir" { juego.salir() }
+            }
+            devolver nulo
+        }
+        y = y + alto * 1.22
+    }
+}
+
+funcion _pantalla_final(): nulo {
+    juego.limpiar("#0b0d16")
+    _dibujar_fondo(si _e["ilustracion"] != nulo { _e["ilustracion"] } sino { _e["fondo"] }, 0, 0, juego.ancho(), juego.alto(), 255)
+    juego.cubrir([8, 9, 20, 170])
+    sea u = _alto_letra(1)
+    juego.texto(juego.traducir("Fin"), juego.ancho() / 2, juego.alto() * 0.24, _letra(2.6, "#ffffff", "centro"))
+    si _fin != nulo y _fin != "Fin" { juego.texto(juego.traducir(_fin), juego.ancho() / 2, juego.alto() * 0.24 + _alto_letra(2.6) * 1.3, _letra(1.4, _acento(), "centro")) }
+    si _h["finales"].longitud() > 1 {
+        juego.texto(juego.traducir("Finales vistos: {} de {}", [_album["finales"].longitud(), _h["finales"].longitud()]), juego.ancho() / 2, juego.alto() * 0.6, _letra(0.8, nulo, "centro"))
+    }
+    si _boton(juego.traducir("Volver a la portada"), juego.ancho() / 2 - u * 7, juego.alto() * 0.72, u * 14, u * 1.9) {
+        juego.musica(nulo, {"fundido": 1})
+        _e = nulo
+        _fase = "portada"
+        _hay_auto = nulo
+    }
+}
+
+# ── Lo que tapa la historia: menú, guardar, cargar, historial, opciones, galería ──
+
+sea _desliza = 0             # cuánto se ha subido en el historial
+sea _ampliada = nulo         # la ilustración que se ve entera en la galería
+
+funcion _poner_capa(cualquiera cual): nulo {
+    si _capa == "opciones" { juego.guardar_partida(_nombre("ajustes"), _ajustes) }
+    _capa = cual
+    _foco = 0
+    _desliza = 0
+    _ampliada = nulo
+    _clic = falso
+    _acepta = falso
+    _saltando = falso
+    _auto = falso
+    _huecos_leidos = nulo
+}
+
+funcion _dibujar_capa(): nulo {
+    juego.cubrir([8, 9, 20, 205])
+    si _tapada y (_pulsa(["escape"], ["b"]) o juego.clic(3)) {
+        si _ampliada != nulo { _ampliada = nulo } sino { _poner_capa(si _capa == "menu" o _fase == "portada" o _capa == "historial" { nulo } sino { "menu" }) }
+        devolver nulo
+    }
+    elegir _capa {
+        caso "menu" { _capa_menu() }
+        caso "guardar" { _capa_huecos() }
+        caso "cargar" { _capa_huecos() }
+        caso "historial" { _capa_historial() }
+        caso "opciones" { _capa_opciones() }
+        caso "galeria" { _capa_galeria() }
+        caso "seguro" { _capa_seguro() }
+    }
+}
+
+funcion _titulo_capa(texto t): nulo {
+    juego.texto(juego.traducir(t), juego.ancho() / 2, juego.alto() * 0.05, _letra(1.6, _acento(), "centro"))
+}
+
+funcion _boton_volver(): logico {
+    sea u = _alto_letra(1)
+    devolver _boton(juego.traducir("Volver"), juego.ancho() / 2 - u * 4, juego.alto() - u * 2.4, u * 8, u * 1.7)
+}
+
+funcion _salir_capa(): nulo {
+    _poner_capa(si _fase == "portada" { nulo } sino { "menu" })
+}
+
+funcion _capa_menu(): nulo {
+    _titulo_capa("Pausa")
+    _mover_foco()
+    sea u = _alto_letra(1)
+    sea filas = [["Seguir", nulo], ["Guardar", "guardar"], ["Cargar", "cargar"], ["Historial", "historial"], ["Opciones", "opciones"], ["Ir a la portada", "portada"]]
+    sea y = juego.alto() * 0.2
+    sea ancho = matematica.maximo(u * 13, juego.ancho() * 0.3)
+    si juego.alto() > juego.ancho() { ancho = juego.ancho() * 0.75 }
+    sea alto = matematica.minimo(u * 1.9, juego.alto() * 0.1)
+    para cada lista f en filas {
+        si _boton(juego.traducir(f[0]), (juego.ancho() - ancho) / 2, y, ancho, alto) {
+            si f[1] == "portada" {
+                _pendiente = "portada"
+                _poner_capa("seguro")
+            } sino { _poner_capa(f[1]) }
+            devolver nulo
+        }
+        y = y + alto * 1.2
+    }
+}
+
+funcion _capa_seguro(): nulo {
+    _mover_foco()
+    sea u = _alto_letra(1)
+    sea t = si _pendiente == "portada" { "¿Volver a la portada? Podrás continuar desde aquí." } sino { "Este hueco ya tiene una partida. ¿Guardar encima?" }
+    sea le = _letra(1, nulo, "centro")
+    le["ancho"] = juego.ancho() * 0.8
+    juego.texto(juego.traducir(t), juego.ancho() / 2, juego.alto() * 0.35, le)
+    sea no_quiero = _boton(juego.traducir("No"), juego.ancho() / 2 - u * 8.5, juego.alto() * 0.55, u * 8, u * 1.9)
+    sea quiero = _boton(juego.traducir("Sí"), juego.ancho() / 2 + u * 0.5, juego.alto() * 0.55, u * 8, u * 1.9)
+    si no_quiero { _poner_capa(si _pendiente == "portada" { "menu" } sino { "guardar" }) }
+    si quiero {
+        si _pendiente == "portada" {
+            juego.guardar_partida(_nombre("auto"), _para_guardar())
+            juego.guardar_partida(_nombre("leido"), _vistos)
+            juego.musica(nulo, {"fundido": 0.8})
+            _fase = "portada"
+            _hay_auto = nulo
+            _poner_capa(nulo)
+        } sino {
+            guardar(_pendiente)
+            _poner_capa("guardar")
+        }
+    }
+}
+
+sea _huecos_leidos = nulo
+
+funcion _capa_huecos(): nulo {
+    sea guarda = _capa == "guardar"
+    _titulo_capa(si guarda { "Guardar" } sino { "Cargar" })
+    si _huecos_leidos == nulo {
+        _huecos_leidos = []
+        para (i = 1; i <= _HUECOS; i++) { _huecos_leidos.agregar(juego.cargar_partida(_nombre(a_texto(i)))) }
+    }
+    _mover_foco(3)
+    sea u = _alto_letra(1)
+    sea ancho = juego.ancho() * 0.27
+    sea alto = juego.alto() * 0.34
+    para (i = 0; i < _HUECOS; i++) {
+        sea x = juego.ancho() * 0.5 + (i % 3 - 1) * ancho * 1.1 - ancho / 2
+        sea y = juego.alto() * 0.15 + matematica.piso(i / 3) * alto * 1.08
+        sea g = _huecos_leidos[i]
+        sea pulsado = _boton("", x, y, ancho, alto)
+        sea m = u * 0.3
+        sea hm = alto - u * 2.2
+        sea hay = g es diccionario y no _rota(g)
+        sea tinta = si _foco == i { "#1a1626" } sino { nulo }
+        si hay {
+            # la miniatura se dibuja con lo guardado: no hace falta ninguna captura
+            sea wm = matematica.minimo(ancho - m * 2, hm * juego.ancho() / juego.alto())
+            _dibujar_escena(g["e"], x + (ancho - wm) / 2, y + m, wm, hm, verdadero)
+            juego.texto(si juego.alto() > juego.ancho() { g["fecha"].extraer(5, 16) } sino { g["fecha"] }, x + m * 2, y + alto - u * 1.75, _letra(0.62, tinta))
+            sea frase = g["frase"]
+            mientras frase != "" y juego.ancho_texto(frase + "...", _letra(0.62)) > ancho - m * 4 { frase = frase.extraer(0, frase.longitud() - 1) }
+            juego.texto(si frase == g["frase"] { frase } sino { frase + "..." }, x + m * 2, y + alto - u * 0.95, _letra(0.62, tinta))
+        } sino {
+            juego.texto("{i + 1}", x + ancho / 2, y + alto * 0.28, _letra(1.6, tinta, "centro"))
+            juego.texto(juego.traducir("Vacío"), x + ancho / 2, y + alto * 0.6, _letra(0.62, tinta, "centro"))
+        }
+        si pulsado {
+            si guarda {
+                si hay {
+                    _pendiente = i + 1
+                    _poner_capa("seguro")
+                } sino {
+                    guardar(i + 1)
+                    _huecos_leidos = nulo
+                }
+            } sino si hay { recuperar(i + 1) }
+            devolver nulo
+        }
+    }
+    si _boton_volver() { _salir_capa() }
+}
+
+funcion _capa_historial(): nulo {
+    _titulo_capa("Historial")
+    sea u = _alto_letra(1)
+    _desliza = matematica.maximo(0, _desliza + juego.rueda() * u * 2)
+    si juego.tecla("arriba") o juego.boton("arriba") { _desliza = _desliza + u * 0.35 }
+    si juego.tecla("abajo") o juego.boton("abajo") { _desliza = matematica.maximo(0, _desliza - u * 0.35) }
+    si juego.boton_raton(1) { _desliza = matematica.maximo(0, _desliza + juego.movimiento_raton()[1]) }
+    sea ancho = juego.ancho() * 0.8
+    sea x = juego.ancho() * 0.1
+    sea arriba = juego.alto() * 0.15
+    sea y = juego.alto() - u * 3.2 + _desliza
+    sea alto_total = 0
+    para (i = _hist.longitud() - 1; i >= 0; i--) {
+        sea l = _hist[i]
+        sea le = _letra(0.8)
+        le["ancho"] = ancho
+        sea t = _limpio(l["texto"])
+        sea h = juego.medir_texto(t, le)[1] + (si l["quien"] != nulo { _alto_letra(0.8) * 1.3 } sino { 0 }) + u * 0.6
+        y = y - h
+        alto_total = alto_total + h
+        si y < arriba - h { romper }
+        si y < arriba o y + h > juego.alto() - u * 2.6 { continuar }
+        sea yy = y
+        si l["quien"] != nulo {
+            sea p = _h["personajes"][l["quien"]]
+            juego.texto(_poner_valores(p["nombre"]), x, yy, _letra(0.8, p["color"]))
+            yy = yy + _alto_letra(0.8) * 1.3
+        }
+        juego.texto(t, x, yy, le)
+    }
+    # sin pasarse de la primera frase
+    si y > arriba y _desliza > 0 { _desliza = matematica.maximo(0, _desliza - (y - arriba)) }
+    _foco = 0
+    si _boton_volver() { _poner_capa(nulo) }
+}
+
+funcion _capa_opciones(): nulo {
+    _titulo_capa("Opciones")
+    _mover_foco()
+    sea u = _alto_letra(1)
+    sea filas = [["Velocidad del texto", "velocidad"], ["Espera en automático", "espera"], ["Música", "musica"], ["Efectos", "efectos"], ["Voces", "voces"],
+        ["Saltar lo no leído", "saltar_todo"], ["Pantalla completa", "pantalla"]]
+    sea alto = matematica.minimo(u * 1.7, juego.alto() * 0.095)
+    sea ancho = juego.ancho() * (si juego.ancho() > juego.alto() { 0.72 } sino { 0.94 })
+    sea y = juego.alto() * 0.16
+    sea cuanto = 0.8                     # que quepan los nombres, también en vertical
+    para cada lista f en filas {
+        sea cabe = (ancho * 0.58 - u * 1.4) / juego.ancho_texto(juego.traducir(f[0]), _letra(1))
+        si cabe < cuanto { cuanto = cabe }
+    }
+    sea toca = _mueve[0]
+    para (i = 0; i < filas.longitud(); i++) {
+        sea que = filas[i][1]
+        sea v = _leer_opcion(que)
+        sea p = juego.raton()
+        sea x = (juego.ancho() - ancho) / 2
+        sea x1 = x + ancho * 0.58
+        sea w1 = ancho * 0.39
+        # la barra se arrastra con el ratón o el dedo
+        si v es numero y juego.boton_raton(1) y p[1] >= y y p[1] <= y + alto y p[0] >= x1 - u y p[0] <= x1 + w1 + u {
+            _cambiar_opcion(que, matematica.limitar((p[0] - x1) / w1, 0, 1))
+            _foco = i
+            _clic = falso
+        }
+        sea pulsado = _boton("", x, y, ancho, alto)
+        sea activo = _foco == i
+        sea tinta = si activo { "#1a1626" } sino { nulo }
+        juego.texto(juego.traducir(filas[i][0]), x + u * 0.6, y + (alto - _alto_letra(cuanto)) / 2, _letra(cuanto, tinta))
+        si v es numero {
+            juego.rectangulo(x1, y + alto * 0.42, w1, alto * 0.16, si activo { [26, 22, 38, 90] } sino { [255, 255, 255, 50] })
+            juego.rectangulo(x1, y + alto * 0.42, w1 * v, alto * 0.16, si activo { "#1a1626" } sino { _acento() })
+            juego.circulo(x1 + w1 * v, y + alto / 2, alto * 0.22, si activo { "#1a1626" } sino { _acento() })
+            si activo y toca != 0 { _cambiar_opcion(que, matematica.limitar(v + toca * 0.1, 0, 1)) }
+        } sino {
+            juego.texto(juego.traducir(si v { "Sí" } sino { "No" }), x1 + w1 / 2, y + (alto - _alto_letra(cuanto)) / 2, _letra(cuanto, tinta, "centro"))
+            si pulsado o (activo y toca != 0) { _cambiar_opcion(que, no v) }
+        }
+        y = y + alto * 1.15
+    }
+    si _boton_volver() { _salir_capa() }
+}
+
+funcion _leer_opcion(texto que): cualquiera {
+    elegir que {
+        caso "velocidad" { devolver matematica.limitar((_ajustes["velocidad"] - 10) / 190, 0, 1) }
+        caso "espera" { devolver matematica.limitar((_ajustes["espera"] - 0.4) / 3.6, 0, 1) }
+        caso "saltar_todo" { devolver _ajustes["saltar_todo"] }
+        caso "pantalla" { devolver _de(_ajustes, "pantalla", falso) }
+    }
+    devolver juego.volumen(que)
+}
+
+funcion _cambiar_opcion(texto que, cualquiera v): nulo {
+    elegir que {
+        caso "velocidad" { _ajustes["velocidad"] = 10 + v * 190 }
+        caso "espera" { _ajustes["espera"] = 0.4 + v * 3.6 }
+        caso "saltar_todo" { _ajustes["saltar_todo"] = v }
+        caso "pantalla" {
+            juego.pantalla_completa(v)
+            _ajustes["pantalla"] = v
+        }
+        otro {
+            juego.volumen(que, v)
+            _ajustes["volumen_" + que] = v
+        }
+    }
+}
+
+funcion _capa_galeria(): nulo {
+    si _ampliada != nulo {
+        juego.limpiar("#0b0d16")
+        _dibujar_fondo(_ampliada, 0, 0, juego.ancho(), juego.alto(), 255)
+        si _clic o _acepta {
+            _ampliada = nulo
+            _clic = falso
+            _acepta = falso
+        }
+        devolver nulo
+    }
+    _titulo_capa("Galería")
+    _mover_foco(4)
+    sea ancho = juego.ancho() * 0.21
+    sea alto = ancho * juego.alto() / juego.ancho()
+    sea n = 0
+    para cada texto i en _h["ilustraciones"] {
+        sea x = juego.ancho() * 0.05 + n % 4 * ancho * 1.09
+        sea y = juego.alto() * 0.15 + matematica.piso(n / 4) * alto * 1.1
+        si y + alto > juego.alto() * 0.72 { romper }
+        sea vista = _album["ilustraciones"].contiene(i)
+        sea pulsado = _boton(si vista { "" } sino { "?" }, x, y, ancho, alto, {"letra": 1.6})
+        si vista { _dibujar_fondo(i, x + 5, y + 5, ancho - 10, alto - 10, 255) }
+        si pulsado y vista { _ampliada = i }
+        n = n + 1
+    }
+    si _h["finales"].longitud() > 0 {
+        sea y = juego.alto() * 0.74
+        juego.texto(juego.traducir("Finales"), juego.ancho() * 0.05, y, _letra(0.8, _acento()))
+        sea t = ""
+        para cada texto f en _h["finales"] { t = t + (si t == "" { "" } sino { "   ·   " }) + (si _album["finales"].contiene(f) { juego.traducir(f) } sino { "???" }) }
+        sea le = _letra(0.8)
+        le["ancho"] = juego.ancho() * 0.9
+        juego.texto(t, juego.ancho() * 0.05, y + _alto_letra(0.8) * 1.4, le)
+    }
+    si _boton_volver() { _salir_capa() }
+}
+
+# ── Para la línea de órdenes: lince comprobar (src/comprobar.c) ──
+
+# Lo de revisar(), en un texto: "error" o "aviso", la línea y el mensaje, entre tabuladores
+funcion revisar_texto(texto ruta): texto {
+    sea r = ""
+    para cada diccionario p en revisar(ruta) { r = r + "{p["tipo"]}\t{p["linea"]}\t{p["mensaje"]}\n" }
+    devolver r
+}

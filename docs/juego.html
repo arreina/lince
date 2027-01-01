@@ -140,7 +140,7 @@
 <header>
   <button class="menu" id="alternar" aria-label="Menú">☰</button>
   <a class="logo" href="index.html"><span>🐆</span> Lince</a>
-  <span class="version">v2.14</span>
+  <span class="version">v2.15</span>
   <div class="crece"></div>
   <a class="pag" href="manual.html">Lenguaje</a>
   <a class="pag aqui" href="juego.html">Módulo juego</a>
@@ -169,6 +169,7 @@
 <div class="grupo"><a href="#particulas" class="sec">Partículas</a><a href="#particulas-0" class="sub">Chispas, polvo y explosiones</a></div>
 <div class="grupo"><a href="#escenas" class="sec">Escenas</a><a href="#escenas-0" class="sub">Portada, partida y final</a></div>
 <div class="grupo"><a href="#menus-y-dialogos" class="sec">Menús y diálogos</a><a href="#menus-y-dialogos-0" class="sub">Menús</a><a href="#menus-y-dialogos-1" class="sub">Diálogos</a><a href="#menus-y-dialogos-2" class="sub">Idiomas</a></div>
+<div class="grupo"><a href="#novelas-visuales" class="sec">Novelas visuales</a><a href="#novelas-visuales-0" class="sub">El guion</a><a href="#novelas-visuales-1" class="sub">Jugarla</a></div>
 <div class="grupo"><a href="#controles" class="sec">Controles</a><a href="#controles-0" class="sub">La pantalla de opciones</a><a href="#controles-1" class="sub">Que el jugador elija sus teclas</a><a href="#controles-2" class="sub">Varios jugadores, cada uno con su mando</a></div>
 <div class="grupo"><a href="#partidas-guardadas" class="sec">Partidas guardadas</a><a href="#partidas-guardadas-0" class="sub">Guardar y cargar</a></div>
 <div class="grupo"><a href="#tareas" class="sec">Tareas</a><a href="#tareas-0" class="sub">Esperar sin parar el juego</a></div>
@@ -184,7 +185,7 @@
     <p>Todo lo que hace falta para un juego 2D: la ventana, el dibujo, los sprites y sus
     animaciones, el teclado, el ratón, los mandos y la pantalla táctil, el sonido, los mapas,
     la física, los menús... Se usa con <code>importar "juego"</code>.</p>
-    <p>Los <strong>56 ejemplos</strong> de esta página <strong>se ejecutan al
+    <p>Los <strong>57 ejemplos</strong> de esta página <strong>se ejecutan al
     generarla</strong>, sin pantalla, y la imagen de cada uno es una captura real de lo que
     dibuja. Si algo deja de funcionar, la página deja de cuadrar y la integración continua lo
     detecta. Para la lista completa de funciones y opciones, mira la
@@ -1135,6 +1136,34 @@ juego.idioma(<span class="s">&quot;en&quot;</span>)
     <span class="k">si</span> eleccion == <span class="s">&quot;Salir&quot;</span> { juego.salir() }
     juego.presentar()
 }</code></pre></div><figure><img src="img/juego/1730_idiomas.png" alt="Captura de «Idiomas»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/1730_idiomas.lince</span></article></section>
+<section id="novelas-visuales"><h2>Novelas visuales</h2><article class="ej" id="novelas-visuales-0"><h3>El guion</h3><p class="nota">El módulo <code>historia</code> juega una historia escrita en un archivo <code>.historia</code>, que se lee como un guion de teatro. Una línea es lo que cuenta el narrador; con un nombre y dos puntos, lo que dice alguien. Con <code>@</code> se dan órdenes (el fondo, quién entra, la música), con <code>*</code> van las respuestas y debajo, con sangría, lo que pasa al elegir cada una.</p><p class="nota">Lo que no está dibujado no estorba: sale una silueta con su nombre, y <code>lince comprobar siesta.historia</code> hace la lista de lo que falta.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code>@titulo La siesta
+@personaje lince &quot;Lince&quot; #ffcf6b
+@personaje casa &quot;Casa&quot;
+
+== huerto
+@fondo #6fae5a
+@entra casa 80
+@entra lince quieto izquierda
+lince: Hoy no cazo. Hoy [color]siesta[/color].
+@pon fruta = 0
+* ¿Y si te traigo una sandía?
+    @pon fruta + 1
+    lince: Entonces hablamos.
+* Duerme, duerme -&gt; dormido
+@final &quot;Sandía para dos&quot;
+
+== dormido
+lince: [lento]Zzz...[/lento]
+@final &quot;Siesta entera&quot;</code></pre></div></article><article class="ej" id="novelas-visuales-1"><h3>Jugarla</h3><p class="nota">Con esto ya hay portada, guardar y cargar, volver atrás, historial, avance automático, saltar lo leído, galería y opciones. <code>&quot;menu&quot;: falso</code> lo quita, para meter una historia dentro de otro juego.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
+<span class="k">importar</span> <span class="s">&quot;historia&quot;</span>
+
+juego.abrir(<span class="s">&quot;La siesta&quot;</span>, <span class="n">640</span>, <span class="n">360</span>)
+historia.cargar(<span class="s">&quot;recursos/siesta.historia&quot;</span>, {<span class="s">&quot;fuente&quot;</span>: <span class="s">&quot;recursos/PressStart2P-Regular.ttf&quot;</span>, <span class="s">&quot;letra&quot;</span>: <span class="n">12</span>, <span class="s">&quot;alto_personajes&quot;</span>: <span class="n">0.55</span>})
+
+<span class="k">mientras</span> juego.abierto() {
+    historia.jugar()
+    juego.presentar()
+}</code></pre></div><figure><img src="img/juego/1750_historia_jugar.png" alt="Captura de «Jugarla»" loading="lazy"><figcaption>Captura real, sacada al generar esta página.</figcaption></figure><span class="fuente">docs/juego/ejemplos/1750_historia_jugar.lince</span></article></section>
 <section id="controles"><h2>Controles</h2><article class="ej" id="controles-0"><h3>La pantalla de opciones</h3><p class="nota"><code>juego.menu_opciones()</code> es la pantalla de opciones de cualquier juego, ya hecha: el volumen de la música, los efectos y las voces, la pantalla completa, los controles (si hay acciones) y el idioma (si hay idiomas). Arriba y abajo para elegir, izquierda y derecha para cambiar, y atrás (o «Volver») para salir: entonces devuelve <code>&quot;volver&quot;</code>. También con el ratón y el dedo.</p><p class="nota">Lo que se cambia se aplica en el acto y <strong>se guarda solo</strong>: la próxima vez que se abra el juego vuelve a aplicarse sin hacer nada. En «Accesibilidad» están el tamaño del texto, los subtítulos (de los sonidos con <code>{&quot;subtitulo&quot;: &quot;Puerta&quot;}</code>), un filtro para daltonismo y quitar el temblor y los destellos. Las opciones propias del juego van en <code>&quot;propias&quot;</code> (una lista para elegir, sí o no, o un número), y el juego las lee con <code>juego.opcion(clave, defecto)</code>.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
 <span class="k">importar</span> <span class="s">&quot;matematica&quot;</span>
 

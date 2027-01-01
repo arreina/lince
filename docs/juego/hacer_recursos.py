@@ -74,6 +74,7 @@ for f, cuadros in enumerate(filas_anim):
     for c, filas in enumerate(cuadros):
         pintar(hoja, filas, c * 16, f * 16)
 hoja.save(AQUI / "lince.png")
+hoja.crop((0, 0, 16, 16)).resize((64, 64), 0).save(AQUI / "lince_quieto.png")
 
 # ── El tileset: 8 columnas de 16 × 16 ──
 random.seed(7)

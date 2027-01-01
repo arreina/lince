@@ -3,6 +3,21 @@
 Lo que trae cada versión de Lince. La CI publica cada versión en GitHub con el
 apartado que le toca de este archivo.
 
+## 2.15.0
+
+Novelas visuales. Solo añade.
+
+- **Módulo `historia`**: la historia se escribe en un `.historia`, un texto que se lee como un guion de
+  teatro (quién habla, qué se ve, qué se puede elegir). Lince pone la portada, seis huecos para guardar,
+  volver atrás, historial, automático, saltar lo leído, galería, finales y opciones, con teclado, ratón,
+  mando o dedo, y en horizontal o vertical. Lo que aún no está dibujado sale como una silueta.
+- Con `@evento` la historia deja paso al código, para meter un minijuego; y con `"menu": falso`, una
+  historia va dentro de otro juego.
+- **`lince comprobar` lee los `.historia`**: escenas que no existen, condiciones a medias, dibujos que
+  faltan y escenas a las que no se llega. También cuando comprueba el juego que la carga.
+- **`lince compilar` y `lince repartir`** meten dentro el guion con los dibujos y sonidos que nombra.
+- Ejemplo nuevo: `17_novela`.
+
 ## 2.14.0
 
 Juego en red, sombras, filtros de imagen y personajes hechos de huesos. Y para programar en Lince con

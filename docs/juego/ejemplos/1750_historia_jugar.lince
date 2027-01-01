@@ -1,0 +1,15 @@
+# @seccion: Novelas visuales
+# @titulo: Jugarla
+# @nota: Con esto ya hay portada, guardar y cargar, volver atrás, historial, avance automático, saltar lo leído, galería y opciones. `"menu": falso` lo quita, para meter una historia dentro de otro juego.
+# @guion: 5:espacio:2
+# @fotogramas: 130
+importar "juego"
+importar "historia"
+
+juego.abrir("La siesta", 640, 360)
+historia.cargar("recursos/siesta.historia", {"fuente": "recursos/PressStart2P-Regular.ttf", "letra": 12, "alto_personajes": 0.55})
+
+mientras juego.abierto() {
+    historia.jugar()
+    juego.presentar()
+}

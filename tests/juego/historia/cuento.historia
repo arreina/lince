@@ -1,0 +1,30 @@
+# La usa prueba42.lince
+@titulo El cuento
+@personaje ana "Ana" #ff9ac0
+== casa
+@fondo salon
+Llueve.
+@entra ana alegre izquierda
+ana: Hola, [color #ff0000]tú[/color].
+@pon mojado = no
+@pon puntos = 2
+* Callar
+    @pon puntos - 1
+* Saludar
+    ana triste: ¡Hola! Llevas {puntos * 10}.
+    @pon puntos + 3
+* Secreto si puntos > 50 -> nunca
+@evento dado 1 6
+Ha salido {resultado}.
+@si resultado = 4 y no mojado
+    -> calle
+@sino
+    Otra cosa.
+== nunca
+Esto no sale.
+-> fin
+== calle
+@sale ana
+En la calle.
+@ilustracion cuadro
+@final "Paseo"

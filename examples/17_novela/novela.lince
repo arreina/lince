@@ -1,0 +1,16 @@
+# 🐆 Novela visual: la historia está en novela.historia, que es texto y se
+# lee como un guion. Este archivo solo abre la ventana y la pone en marcha.
+#
+# Espacio, clic o dedo: seguir · flechas o ratón: elegir · rueda arriba: volver
+# atrás · A: automático · S: saltar lo ya leído · H: historial · Esc: menú
+
+importar "juego"
+importar "historia"
+
+juego.abrir("El último autobús", 960, 540)
+historia.cargar("novela.historia", {"guardado": "novela"})
+
+mientras juego.abierto() {
+    historia.jugar()
+    juego.presentar()
+}

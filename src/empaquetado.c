@@ -12,9 +12,8 @@
 #include <string.h>
 #include <stdint.h>
 #include <sys/stat.h>
-#ifndef _WIN32
-#include <dirent.h>
-#endif
+#include <ctype.h>
+#include <dirent.h>              /* también en MinGW */
 #include "empaquetado.h"
 #include "tiled.h"
 #include "lexer.h"
@@ -260,6 +259,81 @@ static void anadir_huesos(const char *ruta) {
     free(t);
 }
 
+/* Un .historia (el módulo historia) va dentro con los dibujos y sonidos que
+   nombra: los de sus carpetas cuyo nombre sale en él. El de un personaje lleva
+   el gesto detrás (lia_alegre.png): tienen que salir las dos palabras. */
+static int sale_en(const char *texto, const char *palabra, size_t n) {
+    for (const char *p = texto; n && (p = strstr(p, palabra)) != NULL; p++) {
+        unsigned char antes = p == texto ? ' ' : (unsigned char)p[-1], despues = (unsigned char)p[n];
+        if (!isalnum(antes) && antes < 128 && !isalnum(despues) && despues < 128) return 1;
+    }
+    return 0;
+}
+
+static void anadir_de_carpeta(const char *texto, const char *carpeta, int nivel) {
+    DIR *d = opendir(carpeta[0] ? carpeta : ".");
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+        char ruta[1024], nombre[512];
+        struct stat st;
+        snprintf(ruta, sizeof ruta, "%s%s", carpeta, e->d_name);
+        if (stat(ruta, &st) != 0) continue;
+        if (st.st_mode & S_IFDIR) {             /* lia/alegre.png */
+            if (nivel == 0 && carpeta[0] && strlen(ruta) + 2 < sizeof ruta) { strcat(ruta, "/"); anadir_de_carpeta(texto, ruta, 1); }
+            continue;
+        }
+        const char *ext = strrchr(e->d_name, '.');
+        if (!ext || !es_medio(ext) || ya_esta(sin_punto(ruta))) continue;
+        snprintf(nombre, sizeof nombre, "%.*s", (int)(ext - e->d_name), e->d_name);
+        int sale = sale_en(texto, nombre, strlen(nombre)) || sale_en(texto, e->d_name, strlen(e->d_name)) || !strcmp(nombre, "portada");
+        for (char *c = nombre; !sale && *c; c++)
+            if (strchr("_- ", *c)) {
+                char sep = *c;
+                *c = '\0';
+                sale = sale_en(texto, nombre, strlen(nombre)) && sale_en(texto, c + 1, strlen(c + 1));
+                *c = sep;
+            }
+        if (sale && anadir_extra(ruta)) printf("   + %s\n", sin_punto(ruta));
+    }
+    closedir(d);
+}
+
+static void anadir_historia(const char *ruta) {
+    struct stat st;
+    if (ya_esta(sin_punto(ruta))) return;
+    if (stat(ruta, &st) != 0 || (st.st_mode & S_IFDIR)) {
+        fprintf(stderr, "⚠  '%s' aparece en el código pero no existe aquí: no va dentro.\n", ruta);
+        return;
+    }
+    size_t largo = 0;
+    char *t = interprete_leer_bytes(ruta, &largo);
+    if (!t) return;
+    if (strlen(t) == largo && anadir_extra(ruta)) {
+        printf("   + %s\n", sin_punto(ruta));
+        /* las mismas carpetas que mira el módulo: junto al guion y en la del juego */
+        static const char *const CARPETAS[] = { "", "arte/", "imagenes/", "sonido/", "sonidos/", "musica/", "voces/", "recursos/",
+                                                "recursos/imagenes/", "recursos/sonidos/", NULL };
+        const char *b = strrchr(ruta, '/');
+        for (int k = 0; CARPETAS[k]; k++) {
+            char c[1100];
+            if (b) { snprintf(c, sizeof c, "%.*s%s", (int)(b - ruta + 1), ruta, CARPETAS[k]); anadir_de_carpeta(t, c, 0); }
+            anadir_de_carpeta(t, CARPETAS[k], 0);
+        }
+        for (char *p = t; (p = strstr(p, "@carpeta ")) != NULL; ) {
+            p += 9;
+            char c[600], dos[1100];
+            size_t n = strcspn(p, "\r\n");
+            while (n && (p[n - 1] == ' ' || p[n - 1] == '/')) n--;
+            snprintf(c, sizeof c, "%.*s/", (int)(n < 500 ? n : 500), p);
+            if (b) { snprintf(dos, sizeof dos, "%.*s%s", (int)(b - ruta + 1), ruta, c); anadir_de_carpeta(t, dos, 0); }
+            anadir_de_carpeta(t, c, 0);
+        }
+    }
+    free(t);
+}
+
 /* Valida la sintaxis (el parser termina el proceso si hay un error) y recorre
    los 'importar' de 'codigo', añadiendo cada archivo que encuentra. 'actual' es
    el fichero desde el que se resuelven los './x'. */
@@ -297,10 +371,12 @@ static void recoger(const char *codigo, const char *actual) {
         }
         if (tok[i].tipo == TOK_TEXTO && tok[i].valor && !_anuncios_app[0] && es_app_admob(tok[i].valor))
             snprintf(_anuncios_app, sizeof _anuncios_app, "%s", tok[i].valor);
-        /* los idiomas (la carpeta idiomas) van dentro si el juego traduce algo */
-        if (tok[i].tipo == TOK_IDENTIFICADOR && tok[i].valor && i > 0 && tok[i - 1].tipo == TOK_PUNTO &&
-            (!strcmp(tok[i].valor, "traducir") || !strcmp(tok[i].valor, "idioma") ||
-             !strcmp(tok[i].valor, "idiomas") || !strcmp(tok[i].valor, "menu_idiomas"))) {
+        /* los idiomas (la carpeta idiomas) van dentro si el juego traduce algo
+           (el módulo historia traduce todo lo que se dice) */
+        if ((tok[i].tipo == TOK_IDENTIFICADOR && tok[i].valor && i > 0 && tok[i - 1].tipo == TOK_PUNTO &&
+             (!strcmp(tok[i].valor, "traducir") || !strcmp(tok[i].valor, "idioma") ||
+              !strcmp(tok[i].valor, "idiomas") || !strcmp(tok[i].valor, "menu_idiomas"))) ||
+            (tok[i].tipo == TOK_IMPORTAR && i + 1 < cnt && tok[i + 1].tipo == TOK_TEXTO && tok[i + 1].valor && !strcmp(tok[i + 1].valor, "historia"))) {
             struct stat sti;
             if (!ya_esta("idiomas/") && stat("idiomas", &sti) == 0 && (sti.st_mode & S_IFDIR)) {
                 anadir_bin("idiomas/", "", 0);          /* marca: ya se han metido */
@@ -312,6 +388,7 @@ static void recoger(const char *codigo, const char *actual) {
         const char *v = tok[i].valor, *ext = strrchr(v, '.');
         if (!ext || strchr(ext, '/')) continue;
         if (!strcmp(ext, ".json")) { anadir_huesos(v); continue; }
+        if (!strcmp(ext, ".historia")) { anadir_historia(v); continue; }
         if (!es_medio(ext) || ya_esta(sin_punto(v))) continue;
         struct stat st;
         if (stat(v, &st) != 0 || (st.st_mode & S_IFDIR)) {

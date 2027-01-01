@@ -2265,6 +2265,13 @@ static void cargar_compras(Entorno *entorno) {
     interprete_biblioteca(entorno, "compras", BIBLIOTECA_COMPRAS);
 }
 
+/* ── historia: novelas visuales (src/lince/historia.lince), entero en Lince ── */
+#include "biblioteca_historia.h"
+static void cargar_historia(Entorno *entorno) {
+    registrar_modulo_diccionario(entorno, "historia", NULL, 0, NULL, NULL, 0);
+    interprete_biblioteca(entorno, "historia", BIBLIOTECA_HISTORIA);
+}
+
 /* Única lista de módulos estándar: cargador y nombre van juntos. */
 static const struct { const char *nombre; void (*cargar)(Entorno *); } MODULOS_ESTANDAR[] = {
     {"matematica", cargar_matematica},
@@ -2280,6 +2287,7 @@ static const struct { const char *nombre; void (*cargar)(Entorno *); } MODULOS_E
     {"anuncios", cargar_anuncios},
     {"compras", cargar_compras},
     {"red", cargar_red},
+    {"historia", cargar_historia},
 };
 #define NUM_MODULOS_ESTANDAR ((int)(sizeof(MODULOS_ESTANDAR) / sizeof(MODULOS_ESTANDAR[0])))
 
