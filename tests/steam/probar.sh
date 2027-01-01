@@ -14,13 +14,13 @@ export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
 cp "$DIR/prueba_steam.lince" . && echo 480 > steam_appid.txt
 case "$(uname -s)" in MINGW*|MSYS*) B=steam_api64.dll ;; Darwin) B=libsteam_api.dylib ;; *) B=libsteam_api.so ;; esac
 
-LINCE_JUEGO_GUARDADO="$T/g1" "$LINCE" prueba_steam.lince > sin.txt 2>&1
-grep -v "^disponible" sin.txt > sin2.txt
-igual sin2.txt "$DIR/sin.esperado" && grep -q "^disponible: falso no está la biblioteca" sin.txt && ok "sin Steam: todo queda en el aparato" || { mal "sin Steam"; cat sin.txt; }
+LINCE_JUEGO_GUARDADO="$T/g1" "$LINCE" prueba_steam.lince > no_hay.txt 2>&1
+grep -v "^disponible" no_hay.txt > no_hay2.txt
+igual no_hay2.txt "$DIR/sin_steam.esperado" && grep -q "^disponible: falso no está la biblioteca" no_hay.txt && ok "sin Steam: todo queda en el aparato" || { mal "sin Steam"; cat no_hay.txt; }
 
 ${CC:-gcc} -shared -fPIC -o "$B" "$DIR/falsa.c" || { mal "no compila la biblioteca de mentira"; exit 1; }
-LINCE_JUEGO_GUARDADO="$T/g2" "$LINCE" prueba_steam.lince > con.txt 2>&1
-igual con.txt "$DIR/con.esperado" && ok "con Steam: nombre, logros, estadísticas y marcadores" || { mal "con Steam"; cat con.txt; }
+LINCE_JUEGO_GUARDADO="$T/g2" "$LINCE" prueba_steam.lince > hay.txt 2>&1
+igual hay.txt "$DIR/con_steam.esperado" && ok "con Steam: nombre, logros, estadísticas y marcadores" || { mal "con Steam"; cat hay.txt; }
 igual falsa.txt "$DIR/pedido.esperado" && ok "lo que se le pide a Steam" || { mal "lo que se le pide a Steam"; cat falsa.txt; }
 
 # un logro conseguido sin Steam llega a Steam la primera vez que lo hay
