@@ -71,6 +71,62 @@ void corrutina_destruir(Corrutina *c) {
     free(c);
 }
 
+#elif defined(__EMSCRIPTEN__)
+/* ── Navegador: las fibras de Emscripten (con Asyncify) ── */
+#include <emscripten.h>
+#include <emscripten/fiber.h>
+#define WEB_PILA      (512 << 10)
+#define WEB_PILA_ASY  (256 << 10)       /* donde Asyncify apunta lo que estaba a medias */
+struct Corrutina {
+    emscripten_fiber_t  fibra, *volver;
+    char               *pila, *asy;
+    void              (*fn)(void *);
+    void               *arg;
+    int                 terminada;
+};
+static emscripten_fiber_t _co_principal, *_co_actual;
+static char _co_asy[WEB_PILA_ASY];
+static char *_co_libres[16];                 /* pilas de las que ya acabaron */
+static int   _co_nlibres;
+
+static void corrutina_inicio(void *p) {
+    Corrutina *c = (Corrutina *)p;
+    c->fn(c->arg);
+    c->terminada = 1;
+    _co_actual = c->volver;
+    emscripten_fiber_swap(&c->fibra, c->volver);        /* ya no vuelve aquí */
+}
+
+Corrutina *corrutina_crear(void (*fn)(void *), void *arg) {
+    Corrutina *c = (Corrutina *)calloc(1, sizeof(Corrutina));
+    if (!c) return NULL;
+    c->pila = _co_nlibres ? _co_libres[--_co_nlibres] : (char *)aligned_alloc(16, WEB_PILA + WEB_PILA_ASY);
+    if (!c->pila) { free(c); return NULL; }
+    c->asy = c->pila + WEB_PILA;
+    c->fn = fn; c->arg = arg;
+    emscripten_fiber_init(&c->fibra, corrutina_inicio, c, c->pila, WEB_PILA, c->asy, WEB_PILA_ASY);
+    return c;
+}
+
+void corrutina_entrar(Corrutina *c) {
+    if (!_co_actual) {
+        emscripten_fiber_init_from_current_context(&_co_principal, _co_asy, sizeof _co_asy);
+        _co_actual = &_co_principal;
+    }
+    c->volver = _co_actual;
+    _co_actual = &c->fibra;
+    emscripten_fiber_swap(c->volver, &c->fibra);
+}
+
+void corrutina_salir(Corrutina *c) { _co_actual = c->volver; emscripten_fiber_swap(&c->fibra, c->volver); }
+
+void corrutina_destruir(Corrutina *c) {
+    if (!c) return;
+    if (_co_nlibres < 16) _co_libres[_co_nlibres++] = c->pila;
+    else free(c->pila);
+    free(c);
+}
+
 #else
 /* ── Linux y demás: ucontext; en Android (que no lo tiene), el cambio de
    pila escrito a mano para arm64 y x86_64 (LINCE_CORRUTINA_ASM) ── */
@@ -313,6 +369,8 @@ void corrutina_dormir(double s) {
     if (s <= 0) return;
 #ifdef _WIN32
     Sleep((DWORD)(s * 1000));
+#elif defined(__EMSCRIPTEN__)
+    emscripten_sleep((unsigned)(s * 1000));
 #else
     struct timespec ts = { (time_t)s, (long)((s - (double)(time_t)s) * 1e9) };
     nanosleep(&ts, NULL);

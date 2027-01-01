@@ -334,6 +334,33 @@ static void anadir_historia(const char *ruta) {
     free(t);
 }
 
+/* Un nombre que se monta al jugar: "arte/" + quien + ".png", "arte/{quien}.png",
+   "moneda_{n}.png". Van dentro todos los de esa carpeta que empiezan y acaban
+   igual ('fin' vacío: cualquier imagen, sonido, fuente o mapa). */
+static void anadir_montados(const char *principio, const char *fin) {
+    char carpeta[1024];
+    snprintf(carpeta, sizeof carpeta, "%s", principio);
+    char *b = strrchr(carpeta, '/');
+    const char *nombre = b ? principio + (b - carpeta) + 1 : principio;
+    if (b) b[1] = '\0'; else carpeta[0] = '\0';
+    if (carpeta[0] == '/' || strstr(carpeta, "..") || strchr(carpeta, ':') || !strcmp(carpeta, "./")) return;
+    DIR *d = opendir(carpeta[0] ? carpeta : ".");
+    if (!d) return;
+    size_t ln = strlen(nombre), lf = strlen(fin);
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        const char *n = e->d_name, *ext = strrchr(n, '.');
+        size_t l = strlen(n);
+        if (n[0] == '.' || !ext || !es_medio(ext) || l < ln + lf || strncmp(n, nombre, ln) != 0 || strcmp(n + l - lf, fin) != 0) continue;
+        char ruta[2048];
+        struct stat st;
+        snprintf(ruta, sizeof ruta, "%s%s", carpeta, n);
+        if (ya_esta(sin_punto(ruta)) || stat(ruta, &st) != 0 || (st.st_mode & S_IFDIR)) continue;
+        if (anadir_extra(ruta)) printf("   + %s\n", sin_punto(ruta));
+    }
+    closedir(d);
+}
+
 /* Valida la sintaxis (el parser termina el proceso si hay un error) y recorre
    los 'importar' de 'codigo', añadiendo cada archivo que encuentra. 'actual' es
    el fichero desde el que se resuelven los './x'. */
@@ -386,7 +413,26 @@ static void recoger(const char *codigo, const char *actual) {
         }
         if (tok[i].tipo != TOK_TEXTO || !tok[i].valor) continue;
         const char *v = tok[i].valor, *ext = strrchr(v, '.');
+        if ((!ext || strchr(ext, '/')) && strchr(v, '/')) {     /* "arte/" + ... */
+            const char *fin = "";
+            for (int k = i + 1; k < cnt && k < i + 12 && tok[k].linea == tok[i].linea; k++)
+                if (tok[k].tipo == TOK_TEXTO && tok[k].valor && (fin = strrchr(tok[k].valor, '.')) != NULL && es_medio(fin)) { fin = tok[k].valor; break; }
+                else fin = "";
+            anadir_montados(v, fin);
+            continue;
+        }
         if (!ext || strchr(ext, '/')) continue;
+        if (es_medio(ext) && i > 0 && tok[i - 1].tipo != TOK_PAREN_IZQ) {      /* "moneda_" + n + ".png" */
+            struct stat stm;
+            int k = i - 1, junto = 0;
+            for (; k >= 0 && k > i - 12 && tok[k].linea == tok[i].linea && !(tok[k].tipo == TOK_TEXTO && tok[k].valor); k--)
+                if (tok[k].tipo == TOK_COMA || tok[k].tipo == TOK_DOS_PUNTOS) break;
+                else junto = 1;
+            if (junto && stat(v, &stm) != 0 && k >= 0 && tok[k].tipo == TOK_TEXTO && tok[k].valor && tok[k].linea == tok[i].linea) {
+                if (!strchr(tok[k].valor, '/')) anadir_montados(tok[k].valor, v);
+                continue;
+            }
+        }
         if (!strcmp(ext, ".json")) { anadir_huesos(v); continue; }
         if (!strcmp(ext, ".historia")) { anadir_historia(v); continue; }
         if (!es_medio(ext) || ya_esta(sin_punto(v))) continue;

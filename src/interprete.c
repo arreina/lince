@@ -89,6 +89,13 @@ static ClaseLince *clase_actual = NULL;
 static int    profundidad    = 0;
 
 /* Pila de llamadas para el depurador: nombre y línea de cada llamada activa */
+/* En el navegador la pila es más pequeña: se para antes de que se acabe */
+#ifdef __EMSCRIPTEN__
+#include "web.h"
+#define PILA_LLENA() web_pila_llena()
+#else
+#define PILA_LLENA() 0
+#endif
 #define PILA_MAX (MAX_PROFUNDIDAD + 8)
 static const char *_pila_nombre[PILA_MAX];
 static int         _pila_linea[PILA_MAX];
@@ -1126,20 +1133,15 @@ static Entorno *entorno_crear(Entorno *padre) {
  * librerías puedan depender de una tercera sin que la tercera se cargue dos
  * veces. Se canoniza con realpath para que dos rutas relativas distintas al
  * mismo fichero cuenten como uno. */
+static void ruta_completa(const char *ruta, char *salida, size_t max);
 #define MAX_IMPORTADOS 256
 static char *_importados[MAX_IMPORTADOS];
 static int   _num_importados = 0;
 
 /* 1 si ya estaba importado. Si no lo estaba, lo anota y devuelve 0. */
 static int importado_ya(const char *ruta) {
-    char canon[1024];
-#ifndef _WIN32
-    char *r = realpath(ruta, NULL);
-    if (r) { snprintf(canon, sizeof(canon), "%s", r); free(r); }
-    else    { snprintf(canon, sizeof(canon), "%s", ruta); }
-#else
-    snprintf(canon, sizeof(canon), "%s", ruta);
-#endif
+    char canon[4096];
+    ruta_completa(ruta, canon, sizeof canon);
     for (int i = 0; i < _num_importados; i++)
         if (strcmp(_importados[i], canon) == 0) return 1;
     if (_num_importados < MAX_IMPORTADOS)
@@ -1221,14 +1223,39 @@ static void modulos_como_olvidar_viejos(void) {
     _nmodulos_como = k;
 }
 
-/* La ruta completa (así "a.lince" y "./a.lince" son el mismo fichero) */
+/* Quita los "./" y los "carpeta/.." de una ruta, sin mirar el disco */
+static void ruta_simple(char *r) {
+    char *trozos[256], *p = r, *fin = r + strlen(r);
+    int n = 0, raiz = *r == '/' || *r == '\\';
+    if (raiz) p++;
+    char *escribe = p;
+    while (p <= fin && n < 256) {
+        char *t = p;
+        while (p < fin && *p != '/' && *p != '\\') p++;
+        size_t l = (size_t)(p - t);
+        char sep = *p;
+        p++;
+        if (l == 0 || (l == 1 && t[0] == '.')) continue;
+        if (l == 2 && t[0] == '.' && t[1] == '.' && n > 0 && strncmp(trozos[n - 1], "..", 2) != 0) { escribe = trozos[--n]; continue; }
+        trozos[n++] = escribe;
+        memmove(escribe, t, l);
+        escribe += l;
+        if (sep) *escribe++ = '/';
+    }
+    if (escribe > r + raiz && escribe[-1] == '/') escribe--;
+    *escribe = '\0';
+}
+
+/* La ruta completa (así "a.lince" y "./a.lince" son el mismo fichero). En un
+   juego repartido los archivos van dentro y no están en el disco: se arregla
+   solo el texto de la ruta. */
 static void ruta_completa(const char *ruta, char *salida, size_t max) {
 #ifdef _WIN32
     if (!_fullpath(salida, ruta, max)) snprintf(salida, max, "%s", ruta);
 #else
     char r[4096];
     if (realpath(ruta, r)) snprintf(salida, max, "%s", r);
-    else snprintf(salida, max, "%s", ruta);
+    else { snprintf(salida, max, "%s", ruta); ruta_simple(salida); }
 #endif
 }
 
@@ -2903,7 +2930,7 @@ static Valor *llamar_metodo_ref(Valor *obj, ClaseLince *cls, FuncionLince *f,
             f->nombre, f->num_parametros, nargs);
     }
     if (profundidad >= 0 && profundidad + 1 < PILA_MAX) { _pila_nombre[profundidad + 1] = f->nombre; _pila_linea[profundidad + 1] = linea; }
-    if (++profundidad > MAX_PROFUNDIDAD) {
+    if (++profundidad > MAX_PROFUNDIDAD || PILA_LLENA()) {
         profundidad = 0;
         char msg[128];
         snprintf(msg, sizeof(msg), "Demasiadas llamadas anidadas en método '%s'.", f->nombre);
@@ -3588,7 +3615,7 @@ static Valor *llamar_valor(Nodo *n, Valor *vfun, Nodo **argn, int nargs_nodos, E
 
 static Valor *exec_llamada(Nodo *n, Entorno *e) {
     if (profundidad >= 0 && profundidad + 1 < PILA_MAX) { _pila_nombre[profundidad + 1] = n->llamada.nombre; _pila_linea[profundidad + 1] = n->linea; }
-    if (++profundidad > MAX_PROFUNDIDAD) {
+    if (++profundidad > MAX_PROFUNDIDAD || PILA_LLENA()) {
         profundidad = 0;
         char msg[128];
         snprintf(msg, sizeof(msg),
@@ -3960,7 +3987,7 @@ static Valor *llamar_biblioteca(Valor *vf, Valor **args, int nargs, int linea) {
         return error_rt("ErrorArgumento", linea, "%s() espera de %d a %d argumentos y recibió %d.",
                         f->nombre, req, f->num_parametros, nargs);
     }
-    if (++profundidad > MAX_PROFUNDIDAD) {
+    if (++profundidad > MAX_PROFUNDIDAD || PILA_LLENA()) {
         profundidad = 0;
         for (int i = 0; i < nargs; i++) valor_destruir(args[i]);
         return error_rt("ErrorRecursion", linea, "Demasiadas llamadas anidadas en '%s'.", f->nombre);
@@ -4151,7 +4178,7 @@ static Valor *exec_metodo(Nodo *n, Entorno *e) {
                 Valor *vf = valor_retener(vc);
                 valor_destruir(obj);
                 if (profundidad >= 0 && profundidad + 1 < PILA_MAX) { _pila_nombre[profundidad + 1] = met_nombre; _pila_linea[profundidad + 1] = n->linea; }
-                if (++profundidad > MAX_PROFUNDIDAD) {
+                if (++profundidad > MAX_PROFUNDIDAD || PILA_LLENA()) {
                     profundidad = 0;
                     valor_destruir(vf);
                     return error_rt("ErrorRecursion", n->linea, "Demasiadas llamadas anidadas en '%s'.", met_nombre);
@@ -4187,7 +4214,7 @@ static Valor *exec_metodo(Nodo *n, Entorno *e) {
         }
 
         if (profundidad >= 0 && profundidad + 1 < PILA_MAX) { _pila_nombre[profundidad + 1] = met_nombre; _pila_linea[profundidad + 1] = n->linea; }
-        if (++profundidad > MAX_PROFUNDIDAD) {
+        if (++profundidad > MAX_PROFUNDIDAD || PILA_LLENA()) {
             profundidad = 0;
             char msg[128];
             snprintf(msg, sizeof(msg),

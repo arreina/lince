@@ -7,6 +7,7 @@
 #define _GNU_SOURCE      /* timegm */
 #endif
 #include "servicios.h"
+#include "web.h"
 #include "red.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1293,6 +1294,8 @@ static Valor *fn_sis_salir(Valor **a, int n) {
     fflush(stdout);
     fflush(stderr);
     _exit(codigo);
+#elif defined(__EMSCRIPTEN__)
+    web_acabar(codigo);
 #else
     exit(codigo);
 #endif

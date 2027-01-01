@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="generator" content="Lince {{VERSION}}">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>{{NOMBRE}}</title>
+{{ICONO}}
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d16; color: #f2f2f7; font: 16px/1.5 system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+#canvas { position: fixed; inset: 0; width: 100% !important; height: 100% !important; display: block; outline: none; touch-action: none; }
+#capa { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  padding: 24px; text-align: center; background: #0b0d16; }
+#capa[hidden], #barra[hidden], #otra[hidden] { display: none; }
+#capa img { width: 128px; height: 128px; border-radius: 24px; }
+#capa h1 { margin: 0; font-size: 28px; }
+#barra { width: min(280px, 70vw); height: 8px; border-radius: 4px; background: #262a3d; overflow: hidden; }
+#barra div { height: 100%; width: 0; background: #ffc766; }
+#aviso { margin: 0; white-space: pre-wrap; max-width: 60ch; }
+button { font: inherit; font-weight: 600; color: #1a1626; background: #ffc766; border: 0; border-radius: 10px; padding: 12px 24px; cursor: pointer; }
+#salida { position: fixed; inset: 0; margin: 0; padding: 16px; overflow: auto; font: 15px/1.5 ui-monospace, monospace; white-space: pre-wrap;
+  -webkit-user-select: text; user-select: text; }
+/* donde se escribe en el móvil: no se ve, pero saca el teclado */
+#teclado { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; }
+</style>
+</head>
+<body>
+<pre id="salida"></pre>
+<canvas id="canvas" tabindex="-1" aria-label="{{NOMBRE}}"></canvas>
+<input id="teclado" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" tabindex="-1" aria-hidden="true">
+<div id="capa">{{IMAGEN}}<h1>{{NOMBRE}}</h1><div id="barra"><div></div></div><p id="aviso" role="status"></p><button id="otra" hidden>Volver a jugar</button></div>
+<script>
+"use strict";
+var Module = (() => {
+  const ID = "{{ID}}", PARTIDAS = "/partidas/" + ID;
+  const $ = id => document.getElementById(id);
+  const canvas = $("canvas"), capa = $("capa"), aviso = $("aviso"), teclado = $("teclado");
+  let jugando = false, acabado = false;
+
+  function parar(texto) {                     // se acabó, o no se pudo
+    if (acabado) return;
+    acabado = true;
+    capa.hidden = false; $("barra").hidden = true; $("otra").hidden = false;
+    aviso.textContent = texto;
+  }
+  $("otra").onclick = () => location.reload();
+
+  // Lo dibujado se queda hasta que se pinte encima, como en el ordenador
+  const contexto = canvas.getContext.bind(canvas);
+  canvas.getContext = (t, o) => contexto(t, Object.assign({}, o, { preserveDrawingBuffer: true }));
+
+  // ── Descargar ──
+  const bajado = {}, total = {};
+  function pinta() {
+    const s = o => Object.values(o).reduce((a, b) => a + b, 0);
+    $("barra").firstChild.style.width = Math.min(100, 100 * s(bajado) / Math.max(1, s(total))) + "%";
+  }
+  async function bajar(nombre, tam) {
+    const dentro = document.getElementById("dato-" + nombre);          // todo en un .html
+    if (dentro) {
+      const t = atob(dentro.textContent.trim()), b = new Uint8Array(t.length);
+      for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i);
+      dentro.remove();
+      return b;
+    }
+    total[nombre] = tam; bajado[nombre] = 0;
+    const r = await fetch(nombre);
+    if (!r.ok) throw new Error("No se pudo descargar " + nombre + " (" + r.status + ")");
+    if (!r.body) return new Uint8Array(await r.arrayBuffer());
+    const lector = r.body.getReader(), trozos = [];
+    let n = 0;
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      trozos.push(value); n += value.length;
+      bajado[nombre] = n; pinta();
+    }
+    const b = new Uint8Array(n);
+    let p = 0;
+    for (const t of trozos) { b.set(t, p); p += t.length; }
+    return b;
+  }
+
+  // ── Guardar en el navegador ──
+  let pendiente = 0, guardando = false, otra_vez = false;
+  function guardar() {
+    if (guardando) { otra_vez = true; return; }
+    guardando = true;
+    try {
+      FS.syncfs(false, () => { guardando = false; if (otra_vez) { otra_vez = false; guardar(); } });
+    } catch (e) { guardando = false; }
+  }
+
+  // ── El teclado del móvil ──
+  const BASE = "··";                          // así se nota también cuando se borra
+  let pide_texto = false;
+  const tactil = () => matchMedia("(pointer: coarse)").matches;
+  const limpia = () => { teclado.value = BASE; try { teclado.setSelectionRange(2, 2); } catch (e) {} };
+  const tecla = c => { Module.ccall("web_tecla", null, ["number", "number"], [c, 1]); Module.ccall("web_tecla", null, ["number", "number"], [c, 0]); };
+  for (const e of ["keydown", "keyup", "keypress"]) teclado.addEventListener(e, x => {
+    x.stopPropagation();
+    if (e === "keydown" && x.key === "Enter") { x.preventDefault(); tecla(40); }
+  });
+  let componiendo = false;
+  function leer() {
+    const v = teclado.value;
+    if (v.length < BASE.length) for (let i = v.length; i < BASE.length; i++) tecla(42);
+    else if (v.length > BASE.length) Module.ccall("web_escribir", null, ["string"], [v.slice(BASE.length)]);
+    limpia();
+  }
+  teclado.addEventListener("compositionstart", () => { componiendo = true; });
+  teclado.addEventListener("compositionend", () => { componiendo = false; leer(); });
+  teclado.addEventListener("input", () => { if (!componiendo) leer(); });
+  addEventListener("touchend", () => { if (pide_texto && document.activeElement !== teclado) { limpia(); teclado.focus({ preventScroll: true }); } }, true);
+
+  // Una letra con tilde o de otro alfabeto que no llegue como pulsación normal
+  addEventListener("keydown", e => {
+    if (!jugando || e.ctrlKey || e.metaKey || !e.key || [...e.key].length !== 1 || e.key.charCodeAt(0) < 128) return;
+    let llego = false;
+    const ver = () => { llego = true; };
+    addEventListener("keypress", ver, { capture: true, once: true });
+    setTimeout(() => { removeEventListener("keypress", ver, true); if (!llego) Module.ccall("web_escribir", null, ["string"], [e.key]); });
+  });
+
+  // ── Pantalla completa: el navegador solo la da al pulsar algo ──
+  let completa = null;
+  function poner_completa() {
+    if (completa === null) return;
+    const si = completa; completa = null;
+    try {
+      const d = document.documentElement, hay = document.fullscreenElement || document.webkitFullscreenElement;
+      const p = si && !hay ? (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d)
+              : !si && hay ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : null;
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  }
+  for (const e of ["pointerup", "keydown", "touchend"]) addEventListener(e, () => setTimeout(poner_completa, 40), true);
+
+  addEventListener("contextmenu", e => { if (e.target === canvas) e.preventDefault(); });
+  addEventListener("pointerdown", () => { if (jugando && !pide_texto) { window.focus(); canvas.focus(); } });
+  document.addEventListener("visibilitychange", () => {      // en otra pestaña, callado y guardado
+    const c = Module.SDL2 && Module.SDL2.audioContext;
+    if (document.hidden) { if (jugando) guardar(); if (c && c.state === "running") c.suspend(); }
+    else if (c && c.state === "suspended") c.resume();
+  });
+  addEventListener("error", e => { if (e.error) parar("El juego se ha parado.\n" + e.message); });
+  addEventListener("unhandledrejection", e => parar("El juego se ha parado.\n" + ((e.reason && e.reason.message) || e.reason)));
+  addEventListener("pagehide", () => { if (jugando) guardar(); });
+
+  const M = {
+    canvas,
+    print: t => { console.log(t); if (!jugando) { $("salida").textContent += t + "\n"; capa.hidden = true; } },
+    printErr: t => console.warn(t),
+    linceTamano(w, h) {                       // en el primer fotograma ya se ve el juego
+      if (!jugando) { jugando = true; capa.hidden = true; canvas.focus(); }
+      let d = Math.min(devicePixelRatio || 1, 2), a = innerWidth * d, b = innerHeight * d;
+      const m = Math.min(1, 2560 / Math.max(a, b));
+      return (Math.max(1, Math.round(a * m)) << 16) | Math.max(1, Math.round(b * m));
+    },
+    linceCompleta(si) { completa = si; poner_completa_pronto(); },
+    linceTeclado(si) {
+      pide_texto = si && tactil();
+      if (pide_texto) { limpia(); teclado.focus({ preventScroll: true }); }
+      else if (document.activeElement === teclado) { teclado.blur(); canvas.focus(); }
+    },
+    linceGuardar() { clearTimeout(pendiente); pendiente = setTimeout(guardar, 60); },
+    onExit() { guardar(); parar(jugando ? "" : ""); },
+    onAbort(e) { parar("El juego se ha parado.\n" + (e || "")); },
+    preRun: [],
+  };
+  function poner_completa_pronto() { if (navigator.userActivation ? navigator.userActivation.isActive : true) poner_completa(); }
+
+  M.arrancar = async () => {
+    try {
+      if (typeof WebAssembly !== "object") throw new Error("Este navegador es muy antiguo para jugar: actualízalo.");
+      const [wasm, juego] = await Promise.all([bajar("lince.wasm", {{TAM_WASM}}), bajar("juego.paq", {{TAM_JUEGO}})]);
+      M.wasmBinary = wasm;
+      M.preRun.push(() => {
+        FS.writeFile("/juego.paq", juego);
+        FS.mkdirTree(PARTIDAS);
+        ENV.LINCE_PARTIDAS = PARTIDAS;
+        ENV.HOME = PARTIDAS;
+        ENV.LANG = (navigator.language || "es").replace("-", "_") + ".UTF-8";
+        Object.assign(ENV, window.LINCE_ENTORNO || {});
+        try {
+          FS.mount(IDBFS, {}, PARTIDAS);
+          addRunDependency("partidas");
+          let hecho = false;
+          const ya = () => { if (!hecho) { hecho = true; removeRunDependency("partidas"); } };
+          FS.syncfs(true, ya);
+          setTimeout(ya, 3000);               // navegación privada: se juega sin guardar
+        } catch (e) { console.warn("No se podrán guardar partidas", e); }
+      });
+      const s = document.createElement("script"), dentro = $("dato-lince.js");
+      if (dentro) s.textContent = new TextDecoder().decode(Uint8Array.from(atob(dentro.textContent.trim()), c => c.charCodeAt(0)));
+      else { s.src = "lince.js"; s.onerror = () => parar("No se pudo descargar lince.js"); }
+      document.body.appendChild(s);
+    } catch (e) {
+      parar(location.protocol === "file:" ? "Este juego hay que subirlo a una web (por ejemplo, a itch.io).\nPara abrirlo aquí con doble clic, usa el otro: el que es un solo archivo .html." : e.message);
+    }
+  };
+  return M;
+})();
+</script>
+{{DATOS}}
+<script>Module.arrancar();</script>
+</body>
+</html>

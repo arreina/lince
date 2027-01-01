@@ -18,6 +18,7 @@
 #include <string.h>
 #include <time.h>
 #include "servicios.h"
+#include "web.h"
 
 static double ahora(void) {
 #ifdef _WIN32
@@ -126,7 +127,9 @@ static void mirar(void) {
     free(r);
 #else
     int hay = -1;
-#if defined(__linux__)
+#if defined(__EMSCRIPTEN__)
+    hay = web_conexion();
+#elif defined(__linux__)
     hay = mirar_rutas();
 #elif defined(_WIN32)
     hay = mirar_windows();

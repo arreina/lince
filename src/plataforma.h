@@ -26,6 +26,9 @@
     static inline void lince_esperar_ms(int ms) {
         Sleep((DWORD)ms);
     }
+#elif defined(__EMSCRIPTEN__)
+    #include <emscripten.h>
+    static inline void lince_esperar_ms(int ms) { emscripten_sleep((unsigned)ms); }
 #else
     #include <time.h>
     static inline void lince_esperar_ms(int ms) {

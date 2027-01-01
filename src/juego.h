@@ -11,6 +11,9 @@
 #ifdef _WIN32
 #define JG_ABRIR_LIB()   ((void *)LoadLibraryA("SDL2.dll"))
 #define JG_SIMBOLO(h, n) ((void *)GetProcAddress((HMODULE)(h), n))
+#elif defined(__EMSCRIPTEN__)                 /* en la web, SDL2 va dentro (web.c) */
+#define JG_ABRIR_LIB()   ((void *)1)
+#define JG_SIMBOLO(h, n) ((void)(h), web_sdl(n))
 #else
 static void *jg_abrir_lib(void) {
     static const char *const nombres[] = {
@@ -1300,7 +1303,7 @@ static Valor *fn_jg_abrir(Valor **a, int n) {
     /* en el móvil, el acelerómetro no es un mando (sí los de Bluetooth o cable) */
     if (_jg.SetHint) _jg.SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0");
 #endif
-#if !defined(_WIN32) && !defined(__ANDROID__)
+#if !defined(_WIN32) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     {   /* un juego repartido: la clase de su ventana, la que dice su .desktop (así sale con su icono) */
         EscritorioPaquete pq;
         char clase[160];
@@ -1354,7 +1357,7 @@ static Valor *fn_jg_abrir(Valor **a, int n) {
     memset(_jgs.ejes, 0, sizeof(_jgs.ejes));
     memset(_jgs.ejes_prev, 0, sizeof(_jgs.ejes_prev));
     _jgs.nescrito = 0; _jgs.mov_x = _jgs.mov_y = 0;
-#ifndef __ANDROID__
+#if !defined(__ANDROID__)
     if (_jg.StartTextInput) _jg.StartTextInput();          /* recibir texto tecleado (tildes, ñ…) */
 #endif                                    /* en el móvil sería sacar el teclado: solo con editar() */
     _jgs.cam_x = _jgs.cam_y = _jgs.cu_x = _jgs.cu_y = _jgs.tem_x = _jgs.tem_y = 0;
@@ -2021,6 +2024,8 @@ static Valor *fn_jg_vibrar(Valor **a, int n) {
         }
     }
     if (_jgs.vibrador && ms > 0) _jg.HapticRumblePlay(_jgs.vibrador, (float)f, ms);
+#elif defined(__EMSCRIPTEN__)
+    if (f > 0) web_vibrar((int)ms);
 #endif
     return valor_nulo();
 }
@@ -2048,6 +2053,8 @@ static Valor *fn_jg_tactil(Valor **a, int n) {
     (void)a; (void)n;
 #ifdef __ANDROID__
     return valor_booleano(1);
+#elif defined(__EMSCRIPTEN__)
+    return valor_booleano(web_tactil());
 #else
     return valor_booleano(_jg.NumTouchDevices && _jg.NumTouchDevices() > 0);
 #endif
@@ -2105,6 +2112,10 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
     _jg.RenderPresent(_jgs.render);
     double t = jg_ahora();
     double espera = 1.0 / 60 - (t - _jgs.t_ultimo);
+#ifdef __EMSCRIPTEN__
+    if (!_jgs.limite || (_jgs.total & 31) == 0) { web_fotograma(_jgs.t_ultimo); t = jg_ahora(); }   /* el navegador marca el ritmo */
+    espera = 0;
+#endif
     if (!_jgs.limite && espera > 0.0015) { _jg.Delay((unsigned)((espera - 0.001) * 1000)); t = jg_ahora(); }
     _jgs.dt = t - _jgs.t_ultimo;
     if (_jgs.dt > 0.1) _jgs.dt = 0.1;
@@ -2171,6 +2182,9 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
     if (nt > 512) nt = 512;
     memcpy(_jgs.teclas, k, (size_t)nt);
     if (_jgs.atras) { _jgs.teclas[41] = 1; _jgs.atras = 0; }      /* «atrás» del móvil = Esc */
+#ifdef __EMSCRIPTEN__
+    for (int i = 0; i < 512; i++) if (web_pulsadas[i]) { web_pulsadas[i]--; _jgs.teclas[i] = 1; }   /* las del teclado de la pantalla */
+#endif
     _jgs.raton = _jg.MouseState(&_jgs.rx, &_jgs.ry);
     /* un clic (o un toque rápido) que bajó y subió entre dos fotogramas: pulsado
        en este, y soltado en el siguiente */
@@ -2246,6 +2260,9 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
     /* el teclado de la pantalla, mientras el juego pida texto en cada fotograma */
     if (_jgs.texto_ahora && !_jgs.teclado_puesto && _jg.StartTextInput) { _jg.StartTextInput(); _jgs.teclado_puesto = 1; }
     if (!_jgs.texto_ahora && _jgs.teclado_puesto && _jg.StopTextInput) { _jg.StopTextInput(); _jgs.teclado_puesto = 0; }
+    _jgs.texto_ahora = 0;
+#elif defined(__EMSCRIPTEN__)
+    if (_jgs.texto_ahora != _jgs.teclado_puesto) { _jgs.teclado_puesto = _jgs.texto_ahora; web_teclado(_jgs.teclado_puesto); }
     _jgs.texto_ahora = 0;
 #endif
     jg_historial();
@@ -7817,7 +7834,9 @@ static int jg_carpeta_guardado(char *ruta, size_t max, int crear) {
         snprintf(juego, sizeof juego, "%s", *b ? b : "lince");
         size_t l = strlen(juego);
         if (l > 6 && strcmp(juego + l - 6, ".lince") == 0) juego[l - 6] = '\0';
-#if defined(__ANDROID__)
+#if defined(__EMSCRIPTEN__)
+        snprintf(ruta, max, "%s/%s", web_partidas(), juego);    /* la guarda el navegador */
+#elif defined(__ANDROID__)
         char aqui[900];
         if (!getcwd(aqui, sizeof aqui)) return 0;
         snprintf(ruta, max, "%s/partidas", aqui);      /* ya en la carpeta privada de la app */
@@ -7894,6 +7913,9 @@ static Valor *fn_jg_guardar(Valor **a, int n) {
     if (ok) ok = rename(temporal, ruta) == 0;
 #endif
     if (!ok) { remove(temporal); return jg_error("ErrorJuego", "guardar_partida(): no se pudo escribir la partida"); }
+#ifdef __EMSCRIPTEN__
+    web_guardar();
+#endif
     return valor_booleano(1);
 }
 
@@ -7960,7 +7982,11 @@ static Valor *fn_jg_idioma_sistema(Valor **a, int n) {
 static Valor *fn_jg_olvidar(Valor **a, int n) {
     char ruta[1100];
     if (!jg_ruta_guardado(a, n, "olvidar_partida", ruta, sizeof ruta)) return valor_nulo();
-    return valor_booleano(remove(ruta) == 0);
+    int habia = remove(ruta) == 0;
+#ifdef __EMSCRIPTEN__
+    web_guardar();
+#endif
+    return valor_booleano(habia);
 }
 
 /* carpeta_guardado(): dónde van las partidas guardadas de este juego */

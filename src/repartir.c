@@ -43,6 +43,8 @@
 #define PLATAFORMA "linux"
 #endif
 
+static int zip_de(const char *carpeta, const char *zip, const char *itch, int con_raiz);
+
 /* ── Utilidades de archivos ── */
 
 static int copiar(const char *de, const char *a, int ejecutable) {
@@ -392,13 +394,165 @@ static void meter_bibliotecas(const char *carpeta, int windows) {
 #endif
 }
 
+/* ── La web: una carpeta (y su .zip) para subir, y el juego en un solo .html ──
+   Lince va compilado para el navegador en la carpeta lince-web (lince.js,
+   lince.wasm y pagina.html; ver web/construir.sh). Se busca en LINCE_WEB, junto
+   a este lince y en ~/.lince/web. */
+static int buscar_lince_web(char *dir, size_t max) {
+    char candidatos[3][1200];
+    int n = 0;
+    const char *e = getenv("LINCE_WEB");
+    if (e && e[0]) snprintf(candidatos[n++], sizeof candidatos[0], "%s", e);
+    char yo[1024];
+    if (empaquetado_ruta_ejecutable(yo, sizeof yo)) {
+        *(char *)base(yo) = '\0';
+        snprintf(candidatos[n++], sizeof candidatos[0], "%slince-web", yo);
+    }
+    const char *casa = getenv("HOME");
+    if (!casa || !casa[0]) casa = getenv("USERPROFILE");
+    if (casa) snprintf(candidatos[n++], sizeof candidatos[0], "%s/.lince/web", casa);
+    for (int i = 0; i < n; i++) {
+        char r[1300];
+        struct stat st;
+        snprintf(r, sizeof r, "%s/lince.wasm", candidatos[i]);
+        if (stat(r, &st) != 0) continue;
+        snprintf(dir, max, "%s", candidatos[i]);
+        snprintf(r, sizeof r, "%s/version.txt", dir);
+        size_t l = 0, lv = strlen(LINCE_VERSION);
+        char *v = interprete_leer_bytes(r, &l);
+        if (!v || l < lv || memcmp(v, LINCE_VERSION, lv) != 0 || (l > lv && v[lv] > ' '))
+            printf("⚠  %s no es de Lince %s: mejor el de esta misma versión.\n", dir, LINCE_VERSION);
+        free(v);
+        return 1;
+    }
+    fprintf(stderr, "\n❌ Para hacer el juego de la web hace falta la carpeta lince-web, que viene con cada\n"
+                    "   versión de Lince: descarga lince-%s-web.zip de https://github.com/arreina/lince/releases,\n"
+                    "   descomprímelo y pon la carpeta junto a lince o en ~/.lince/web (o di dónde está con LINCE_WEB=carpeta).\n\n",
+            LINCE_VERSION);
+    return 0;
+}
+
+static void a_html(const char *t, char *out, size_t max) {
+    size_t k = 0;
+    for (; *t && k + 8 < max; t++) {
+        const char *s = *t == '<' ? "&lt;" : *t == '>' ? "&gt;" : *t == '&' ? "&amp;" : *t == '"' ? "&quot;" : NULL;
+        if (s) { memcpy(out + k, s, strlen(s)); k += strlen(s); }
+        else out[k++] = *t;
+    }
+    out[k] = '\0';
+}
+
+static void en_base64(FILE *f, const unsigned char *d, size_t n) {
+    static const char L[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = (unsigned)d[i] << 16 | (i + 1 < n ? (unsigned)d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0);
+        fputc(L[v >> 18], f);
+        fputc(L[(v >> 12) & 63], f);
+        fputc(i + 1 < n ? L[(v >> 6) & 63] : '=', f);
+        fputc(i + 2 < n ? L[v & 63] : '=', f);
+    }
+}
+
+typedef struct { const char *nombre; unsigned char *datos; size_t largo; } ParteWeb;
+
+/* La página, con los {{HUECOS}} puestos; con 'dentro', también los archivos */
+static int escribir_pagina(const char *ruta, const char *plantilla, const char *visible, const char *id,
+                           const unsigned char *icono, size_t largo_icono, const ParteWeb *partes, int dentro) {
+    FILE *f = fopen(ruta, "wb");
+    if (!f) { fprintf(stderr, "\n❌ No se pudo crear '%s'.\n\n", ruta); return 0; }
+    char nombre[1600];
+    a_html(visible, nombre, sizeof nombre);
+    for (const char *p = plantilla; *p; ) {
+        const char *fin = p[0] == '{' && p[1] == '{' ? strstr(p, "}}") : NULL;
+        if (!fin) { fputc(*p++, f); continue; }
+        size_t l = (size_t)(fin - p) - 2;
+        #define ES(t) (l == strlen(t) && !memcmp(p + 2, t, l))
+        if (ES("NOMBRE")) fputs(nombre, f);
+        else if (ES("ID")) fputs(id, f);
+        else if (ES("VERSION")) fputs(LINCE_VERSION, f);
+        else if (ES("TAM_WASM")) fprintf(f, "%zu", partes[1].largo);
+        else if (ES("TAM_JUEGO")) fprintf(f, "%zu", partes[2].largo);
+        else if ((ES("ICONO") || ES("IMAGEN")) && icono) {
+            fputs(ES("ICONO") ? "<link rel=\"icon\" type=\"image/png\" href=\"" : "<img alt=\"\" src=\"", f);
+            if (dentro) { fputs("data:image/png;base64,", f); en_base64(f, icono, largo_icono); }
+            else fputs("icono.png", f);
+            fputs("\">", f);
+        } else if (ES("ICONO")) fputs("<link rel=\"icon\" href=\"data:,\">", f);
+        else if (ES("DATOS") && dentro)
+            for (int i = 0; i < 3; i++) {
+                fprintf(f, "<script type=\"text/plain\" id=\"dato-%s\">", partes[i].nombre);
+                en_base64(f, partes[i].datos, partes[i].largo);
+                fputs("</script>\n", f);
+            }
+        #undef ES
+        p = fin + 2;
+    }
+    int ok = !ferror(f);
+    return fclose(f) == 0 && ok;
+}
+
+static int repartir_web(const char *archivo, const char *carpeta, const char *visible, const char *id, const char *fichero,
+                        const unsigned char *icono, size_t largo_icono, const char *const *extras, int num_extras) {
+    char dir[1300], r[2700];
+    if (!buscar_lince_web(dir, sizeof dir)) return 1;
+    ParteWeb partes[3] = {{"lince.js", NULL, 0}, {"lince.wasm", NULL, 0}, {"juego.paq", NULL, 0}};
+    snprintf(r, sizeof r, "%s/pagina.html", dir);
+    size_t lp = 0;
+    char *plantilla = interprete_leer_bytes(r, &lp);
+    int ok = plantilla != NULL;
+    if (ok) {
+        snprintf(r, sizeof r, "%s%cjuego.paq", carpeta, SEP);
+        ok = empaquetado_crear_datos(archivo, r, extras, num_extras) == 0;
+        if (!ok) { free(plantilla); return 1; }
+    }
+    for (int i = 0; i < 3 && ok; i++) {
+        snprintf(r, sizeof r, "%s/%s", i == 2 ? carpeta : dir, partes[i].nombre);
+        partes[i].datos = (unsigned char *)interprete_leer_bytes(r, &partes[i].largo);
+        ok = partes[i].datos != NULL;
+        if (!ok || i == 2) continue;
+        snprintf(r, sizeof r, "%s%c%s", carpeta, SEP, partes[i].nombre);
+        FILE *f = fopen(r, "wb");
+        ok = f && fwrite(partes[i].datos, 1, partes[i].largo, f) == partes[i].largo;
+        if (f) ok = fclose(f) == 0 && ok;
+        if (ok) printf("   + %s\n", partes[i].nombre);
+    }
+    if (ok && icono) {
+        snprintf(r, sizeof r, "%s%cicono.png", carpeta, SEP);
+        FILE *f = fopen(r, "wb");
+        ok = f && fwrite(icono, 1, largo_icono, f) == largo_icono;
+        if (f) ok = fclose(f) == 0 && ok;
+        printf("   + icono.png\n");
+    }
+    char unico[1500], donde[1100], zip[1100];
+    snprintf(donde, sizeof donde, "%s", carpeta);
+    *(char *)base(donde) = '\0';
+    snprintf(unico, sizeof unico, "%s%s.html", donde, fichero);
+    snprintf(zip, sizeof zip, "%s.zip", carpeta);
+    if (ok) {
+        snprintf(r, sizeof r, "%s%cindex.html", carpeta, SEP);
+        ok = escribir_pagina(r, plantilla, visible, id, icono, largo_icono, partes, 0) &&
+             escribir_pagina(unico, plantilla, visible, id, icono, largo_icono, partes, 1);
+        printf("   + index.html\n");
+    } else fprintf(stderr, "\n❌ No se pudo preparar la carpeta '%s' (¿está entera la de %s?).\n\n", carpeta, dir);
+    for (int i = 0; i < 3; i++) free(partes[i].datos);
+    free(plantilla);
+    if (!ok || zip_de(carpeta, zip, NULL, 0) != 0) return 1;
+    if (empaquetado_usos() & USO_INTERNET)
+        printf("\n⚠  El juego usa \"red\": en el navegador no se puede jugar con otros aparatos de la misma wifi.\n");
+    printf("\n✅ Listo:\n");
+    printf("   %s: se sube tal cual a itch.io (marca «This file will be played in the browser»), o la carpeta %s/ a tu web\n", zip, carpeta);
+    printf("   %s: el juego entero en un archivo; se abre con doble clic y se puede enviar\n\n", unico);
+    return 0;
+}
+
 int repartir_crear(const char *archivo, const RepartirOpciones *op, const char *const *extras, int num_extras) {
     int windows = op->para ? !strcmp(op->para, "windows") : !strcmp(PLATAFORMA, "windows");
     int de_otro = op->para && strcmp(op->para, PLATAFORMA) != 0;
     const char *plataforma = op->para ? op->para : PLATAFORMA;
     int escritorio = !strcmp(plataforma, "windows") || !strcmp(plataforma, "linux");   /* en macOS, lo de siempre */
     char lince_otro[1300] = "";
-    if (de_otro && !buscar_lince_para(windows, lince_otro, sizeof lince_otro)) return 1;
+    int web = !strcmp(plataforma, "web");
+    if (de_otro && !web && !buscar_lince_para(windows, lince_otro, sizeof lince_otro)) return 1;
 
     char archivo_base[512];
     snprintf(archivo_base, sizeof archivo_base, "%s", base(archivo));
@@ -446,9 +600,16 @@ int repartir_crear(const char *archivo, const RepartirOpciones *op, const char *
 
     printf("\n🐆 Lince — Repartir\n\n");
     printf("   Juego   : %s («%s»)\n", archivo, visible);
-    printf("   Para    : %s\n", windows ? "Windows" : plataforma);
+    printf("   Para    : %s\n", windows ? "Windows" : web ? "la web" : plataforma);
     if (ruta_icono[0]) printf("   Icono   : %s\n", ruta_icono);
     printf("   Carpeta : %s\n\n", carpeta);
+
+    if (web) {
+        int r = repartir_web(archivo, carpeta, visible, id, fichero, icono, largo_icono, extras, num_extras);
+        free(icono);
+        free(icono_rgba);
+        return r;
+    }
 
     /* 1. La carpeta: el juego, SDL2 y el LEEME (y el .zip, listo para itch.io) */
     char exe[1100];
@@ -534,7 +695,10 @@ static int comparar(const void *a, const void *b) { return strcmp(*(char *const 
 
 int repartir_zip(const char *carpeta, const char *zip) { return repartir_zip_itch(carpeta, zip, NULL); }
 
-int repartir_zip_itch(const char *carpeta, const char *zip, const char *itch) {
+int repartir_zip_itch(const char *carpeta, const char *zip, const char *itch) { return zip_de(carpeta, zip, itch, 1); }
+
+/* con_raiz: los archivos, dentro de una carpeta; sin ella, sueltos (itch.io busca index.html en la raíz) */
+static int zip_de(const char *carpeta, const char *zip, const char *itch, int con_raiz) {
     /* archivos de la carpeta (sin subcarpetas: repartir la deja plana) */
     char *nombres[512];
     int n = 0;
@@ -575,7 +739,7 @@ int repartir_zip_itch(const char *carpeta, const char *zip, const char *itch) {
 
     EntradaZip *ent = calloc((size_t)n + 2, sizeof(EntradaZip));
     int ne = 0, ok = 1;
-    for (int i = itch ? -2 : -1; i < n && ok; i++) {
+    for (int i = itch ? -2 : con_raiz ? -1 : 0; i < n && ok; i++) {
         /* i = -2: el .itch.toml, en la raíz (donde lo busca itch.io); -1: la propia carpeta */
         char nombre[1200];
         char *datos = NULL;
@@ -590,7 +754,7 @@ int repartir_zip_itch(const char *carpeta, const char *zip, const char *itch) {
             modo = 0100644;
         } else if (i < 0) snprintf(nombre, sizeof nombre, "%s/", raiz);
         else {
-            snprintf(nombre, sizeof nombre, "%s/%s", raiz, nombres[i]);
+            snprintf(nombre, sizeof nombre, "%s%s%s", con_raiz ? raiz : "", con_raiz ? "/" : "", nombres[i]);
             char r[2048];
             snprintf(r, sizeof r, "%s%c%s", carpeta, SEP, nombres[i]);
             datos = interprete_leer_bytes(r, &largo);
