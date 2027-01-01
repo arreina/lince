@@ -1800,7 +1800,7 @@ static const char BIBLIOTECA_HISTORIA[] =
     "    sea i = _imagen(_buscar(que, _EXT_IMAGEN))\n"
     "    si i == nulo {                       # aún no hay dibujo: un color y su nombre\n"
     "        juego.rectangulo(x, y, ancho, alto, [46, 52, 78, alfa])\n"
-    "        si ancho > 400 { juego.texto(que, x + ancho / 2, y + alto * 0.2, _letra(1, [150, 160, 200, alfa], \"centro\")) }\n"
+    "        si ancho > 400 y _fase != \"portada\" { juego.texto(que, x + ancho / 2, y + alto * 0.2, _letra(1, [150, 160, 200, alfa], \"centro\")) }\n"
     "        devolver nulo\n"
     "    }\n"
     "    # que llene el hueco sin deformarse: lo que sobra se recorta por igual\n"

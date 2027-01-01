@@ -1794,7 +1794,7 @@ funcion _dibujar_fondo(cualquiera que, numero x, numero y, numero ancho, numero 
     sea i = _imagen(_buscar(que, _EXT_IMAGEN))
     si i == nulo {                       # aún no hay dibujo: un color y su nombre
         juego.rectangulo(x, y, ancho, alto, [46, 52, 78, alfa])
-        si ancho > 400 { juego.texto(que, x + ancho / 2, y + alto * 0.2, _letra(1, [150, 160, 200, alfa], "centro")) }
+        si ancho > 400 y _fase != "portada" { juego.texto(que, x + ancho / 2, y + alto * 0.2, _letra(1, [150, 160, 200, alfa], "centro")) }
         devolver nulo
     }
     # que llene el hueco sin deformarse: lo que sobra se recorta por igual
