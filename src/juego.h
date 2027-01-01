@@ -22,6 +22,23 @@ static void *jg_abrir_lib(void) {
         const char *dentro = escritorio_sdl_del_paquete();
         return dentro ? dlopen(dentro, RTLD_NOW) : NULL;
     }
+#ifdef __APPLE__
+    {   /* la de la .app, o la que hay junto a lince; y las de Homebrew, que dlopen no mira */
+        static const char *const junto[] = {"/../Frameworks/libSDL2.dylib", "/libSDL2.dylib", NULL};
+        static const char *const otras[] = {"/opt/homebrew/lib/libSDL2.dylib", "/usr/local/lib/libSDL2.dylib",
+                                            "/Library/Frameworks/SDL2.framework/SDL2", NULL};
+        char r[4096];
+        if (empaquetado_ruta_ejecutable(r, sizeof r - 64) && strrchr(r, '/')) {
+            size_t l = (size_t)(strrchr(r, '/') - r);
+            for (int i = 0; junto[i]; i++) {
+                strcpy(r + l, junto[i]);
+                void *h = dlopen(r, RTLD_NOW);
+                if (h) return h;
+            }
+        }
+        for (int i = 0; otras[i]; i++) { void *h = dlopen(otras[i], RTLD_NOW); if (h) return h; }
+    }
+#endif
     for (int i = 0; nombres[i]; i++) {
         void *h = dlopen(nombres[i], RTLD_NOW);
         if (h) return h;
@@ -2110,6 +2127,7 @@ static Valor *fn_jg_presentar(Valor **a, int n) {
         jg_guardar_bmp(ruta);
     }
     _jg.RenderPresent(_jgs.render);
+    steam_vuelta();
     double t = jg_ahora();
     double espera = 1.0 / 60 - (t - _jgs.t_ultimo);
 #ifdef __EMSCRIPTEN__
@@ -7799,8 +7817,9 @@ static Valor *fn_jg_guardar_sonido(Valor **a, int n) {
 /* ── Partidas guardadas ──
    guardar("partida", datos) / cargar("partida"[, por_defecto]) / olvidar(...):
    cada nombre es un archivo JSON en la carpeta de datos del usuario, una por
-   juego (el nombre del programa): en Linux ~/.local/share/lince/<juego>, en
-   Windows %APPDATA%\Lince\<juego> y en Android la carpeta privada de la app.
+   juego (el nombre del programa, o el que se le dio al repartirlo): en Linux ~/.local/share/lince/<juego>, en
+   Windows %APPDATA%\Lince\<juego>, en Mac ~/Library/Application
+   Support/Lince/<juego> y en Android la carpeta privada de la app.
    LINCE_JUEGO_GUARDADO la cambia (para las pruebas). */
 static int jg_crear_carpetas(char *ruta) {
     char *inicio = ruta + 1;
@@ -7823,6 +7842,40 @@ static int jg_crear_carpetas(char *ruta) {
     }
 }
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+static void jg_raiz_guardado(char *ruta, size_t max) {
+    ruta[0] = '\0';
+#if defined(_WIN32)
+    const char *d = getenv("APPDATA");
+    if (!d || !d[0]) d = getenv("USERPROFILE");
+    if (d && d[0]) snprintf(ruta, max, "%s\\Lince\\", d);
+#elif defined(__APPLE__)
+    const char *h = getenv("HOME");
+    if (h && h[0]) snprintf(ruta, max, "%s/Library/Application Support/Lince/", h);
+#else
+    const char *d = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+    if (d && d[0]) snprintf(ruta, max, "%s/lince/", d);
+    else if (h && h[0]) snprintf(ruta, max, "%s/.local/share/lince/", h);
+#endif
+}
+
+/* ¿Hay partidas en la carpeta del nombre del programa y no en la del juego? Desde
+   Steam no se mira: la nube espera siempre la misma carpeta */
+static int _jg_guardado_viejo(const char *programa) {
+    if (getenv("SteamAppId")) return 0;
+    EscritorioPaquete pq;
+    char r[900], nueva[1100], vieja[1200];
+    struct stat st;
+    jg_raiz_guardado(r, sizeof r);
+    if (!r[0] || !escritorio_paquete(&pq)) return 0;
+    size_t l = strlen(programa);
+    if (l > 6 && !strcmp(programa + l - 6, ".lince")) l -= 6;
+    snprintf(nueva, sizeof nueva, "%s%s", r, pq.id);
+    snprintf(vieja, sizeof vieja, "%s%.*s", r, (int)l, programa);
+    return stat(nueva, &st) != 0 && stat(vieja, &st) == 0;
+}
+#endif
+
 static int jg_carpeta_guardado(char *ruta, size_t max, int crear) {
     const char *e = getenv("LINCE_JUEGO_GUARDADO");
     if (e && e[0]) snprintf(ruta, max, "%s", e);
@@ -7832,6 +7885,14 @@ static int jg_carpeta_guardado(char *ruta, size_t max, int crear) {
         const char *pr = interprete_archivo_principal(), *b = pr;
         for (const char *c = pr; *c; c++) if (*c == '/' || *c == '\\') b = c + 1;
         snprintf(juego, sizeof juego, "%s", *b ? b : "lince");
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        /* un juego repartido, la suya: casi todos se llaman juego.lince. Si ya había
+           partidas de antes de la 2.15 en la del nombre, se sigue con esa */
+        static EscritorioPaquete pq;
+        static int es_paquete = -1;
+        if (es_paquete < 0) es_paquete = escritorio_paquete(&pq);
+        if (es_paquete && !_jg_guardado_viejo(juego)) snprintf(juego, sizeof juego, "%s.lince", pq.id);
+#endif
         size_t l = strlen(juego);
         if (l > 6 && strcmp(juego + l - 6, ".lince") == 0) juego[l - 6] = '\0';
 #if defined(__EMSCRIPTEN__)
@@ -7840,19 +7901,11 @@ static int jg_carpeta_guardado(char *ruta, size_t max, int crear) {
         char aqui[900];
         if (!getcwd(aqui, sizeof aqui)) return 0;
         snprintf(ruta, max, "%s/partidas", aqui);      /* ya en la carpeta privada de la app */
-#elif defined(_WIN32)
-        const char *d = getenv("APPDATA");
-        if (!d || !d[0]) d = getenv("USERPROFILE");
-        if (!d || !d[0]) return 0;
-        snprintf(ruta, max, "%s\\Lince\\%s", d, juego);
 #else
-        const char *d = getenv("XDG_DATA_HOME");
-        if (d && d[0]) snprintf(ruta, max, "%s/lince/%s", d, juego);
-        else {
-            const char *h = getenv("HOME");
-            if (!h || !h[0]) return 0;
-            snprintf(ruta, max, "%s/.local/share/lince/%s", h, juego);
-        }
+        jg_raiz_guardado(ruta, max);
+        if (!ruta[0]) return 0;
+        size_t lr = strlen(ruta);
+        snprintf(ruta + lr, max - lr, "%s", juego);
 #endif
     }
     return crear ? jg_crear_carpetas(ruta) : 1;

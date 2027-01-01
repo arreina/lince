@@ -5,8 +5,14 @@ apartado que le toca de este archivo.
 
 ## 2.15.0
 
-Novelas visuales y vídeos. Solo añade.
+Novelas visuales, vídeos, y publicar en más sitios: la web, Mac y Steam. Solo añade.
 
+- **La web**: `lince repartir juego.lince --para web` hace el `.zip` para jugarlo en itch.io y el juego entero en
+  un solo `.html`. En el ordenador y en el móvil, con sonido y partidas guardadas.
+- **Mac**: `--para mac` hace una `.app` con todo dentro, para Intel y Apple, desde cualquier sistema. Antes,
+  quien jugaba tenía que instalar SDL2.
+- **Steam**: módulo `steam` (logros, estadísticas y marcadores), que sin Steam guarda en el aparato y así vale
+  en todas partes. Y `lince repartir --steam` prepara lo que hay que subir y explica qué poner en su web.
 - **Módulo `historia`**: la historia se escribe en un `.historia`, un texto que se lee como un guion de
   teatro (quién habla, qué se ve, qué se puede elegir). Lince pone la portada, seis huecos para guardar,
   volver atrás, historial, automático, saltar lo leído, galería, finales y opciones, con teclado, ratón,
@@ -19,6 +25,10 @@ Novelas visuales y vídeos. Solo añade.
 - **Vídeos**: `juego.video` reproduce `.mpg` (MPEG-1), con su sonido. En una historia, `@video intro` lo pone a toda
   pantalla, y un `.mpg` vale como fondo que se repite. Va dentro del juego al compilarlo y repartirlo.
 - Ejemplo nuevo: `17_novela`.
+- **Cambia dónde guarda un juego repartido**: en la carpeta de su nombre y no en la del archivo, porque casi todos
+  se llaman `juego.lince` y compartían partidas. Quien ya tuviera partidas las sigue viendo.
+- **Arreglado al compilar y repartir**: los dibujos cuyo nombre se monta en el código (`"arte/{quien}.png"`) se
+  quedaban fuera, y un módulo importado desde dos archivos se duplicaba, con sus variables por separado.
 
 ## 2.14.0
 

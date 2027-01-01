@@ -102,6 +102,19 @@ int empaquetado_cargar(const char *argv0) {
     if (!ruta_ejecutable(argv0, ruta, sizeof(ruta))) return 0;
     FILE *f = fopen(ruta, "rb");
     if (!f) return 0;
+#ifdef __APPLE__
+    /* En una .app el juego va aparte (Contents/Resources): pegado al ejecutable
+       estropearía su firma, y un Mac no abre lo que no está bien firmado */
+    char *b = strrchr(ruta, '/');
+    if (b && strlen(ruta) + 32 < sizeof ruta) {
+        strcpy(b, "/../Resources/juego.paq");
+        size_t n = 0;
+        char *d = interprete_leer_bytes(ruta, &n);
+        int va = d && empaquetado_cargar_datos((unsigned char *)d, n);
+        free(d);
+        if (va) { fclose(f); return 1; }
+    }
+#endif
     unsigned char pie[PIE_TAM];
     if (fseek(f, -PIE_TAM, SEEK_END) != 0 || fread(pie, 1, PIE_TAM, f) != PIE_TAM ||
         memcmp(pie, MAGIA, 8) != 0) { fclose(f); return 0; }

@@ -128,10 +128,13 @@ void corrutina_destruir(Corrutina *c) {
 }
 
 #else
-/* ── Linux y demás: ucontext; en Android (que no lo tiene), el cambio de
+/* ── Linux y demás: ucontext; en Android (que no lo tiene) y en Mac (donde falla), el cambio de
    pila escrito a mano para arm64 y x86_64 (LINCE_CORRUTINA_ASM) ── */
-#if defined(__ANDROID__) && !defined(LINCE_CORRUTINA_ASM)
+#if (defined(__ANDROID__) || defined(__APPLE__)) && !defined(LINCE_CORRUTINA_ASM)
 #  define LINCE_CORRUTINA_ASM 1
+#endif
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE 0
 #endif
 #ifndef LINCE_CORRUTINA_ASM
 #include <ucontext.h>
@@ -147,13 +150,17 @@ void corrutina_destruir(Corrutina *c) {
    lince_cambiar_pila. Una pila nueva se prepara para que esa vuelta sea la
    entrada a corrutina_inicio. */
 void lince_cambiar_pila(void **guardar, void *saltar);
+#ifdef __APPLE__                         /* los nombres de C llevan _ delante, y no hay .type ni .size */
+#define ASM_EMPIEZA(tipo) ".text\n.p2align 4\n.globl _lince_cambiar_pila\n.private_extern _lince_cambiar_pila\n_lince_cambiar_pila:\n"
+#define ASM_ACABA         ""
+#else
+#define ASM_EMPIEZA(tipo) ".text\n.globl lince_cambiar_pila\n.hidden lince_cambiar_pila\n" \
+                          ".type lince_cambiar_pila," tipo "\nlince_cambiar_pila:\n"
+#define ASM_ACABA         ".size lince_cambiar_pila, .-lince_cambiar_pila\n"
+#endif
 #if defined(__x86_64__)
 __asm__(
-    ".text\n"
-    ".globl lince_cambiar_pila\n"
-    ".hidden lince_cambiar_pila\n"
-    ".type lince_cambiar_pila,@function\n"
-    "lince_cambiar_pila:\n"
+    ASM_EMPIEZA("@function")
     "    pushq %rbp\n    pushq %rbx\n    pushq %r12\n    pushq %r13\n    pushq %r14\n    pushq %r15\n"
     "    subq $8, %rsp\n"
     "    stmxcsr (%rsp)\n"
@@ -165,7 +172,7 @@ __asm__(
     "    addq $8, %rsp\n"
     "    popq %r15\n    popq %r14\n    popq %r13\n    popq %r12\n    popq %rbx\n    popq %rbp\n"
     "    ret\n"
-    ".size lince_cambiar_pila, .-lince_cambiar_pila\n");
+    ASM_ACABA);
 
 /* [control de coma flotante][r15 r14 r13 r12 rbx rbp][vuelta] */
 static void *preparar_pila(char *tope, void (*fn)(void)) {
@@ -180,11 +187,7 @@ static void *preparar_pila(char *tope, void (*fn)(void)) {
 }
 #elif defined(__aarch64__)
 __asm__(
-    ".text\n"
-    ".globl lince_cambiar_pila\n"
-    ".hidden lince_cambiar_pila\n"
-    ".type lince_cambiar_pila,%function\n"
-    "lince_cambiar_pila:\n"
+    ASM_EMPIEZA("%function")
     "    sub sp, sp, #176\n"
     "    stp x19, x20, [sp, #0]\n    stp x21, x22, [sp, #16]\n    stp x23, x24, [sp, #32]\n"
     "    stp x25, x26, [sp, #48]\n    stp x27, x28, [sp, #64]\n    stp x29, x30, [sp, #80]\n"
@@ -199,7 +202,7 @@ __asm__(
     "    ldp d14, d15, [sp, #144]\n"
     "    add sp, sp, #176\n"
     "    ret\n"
-    ".size lince_cambiar_pila, .-lince_cambiar_pila\n");
+    ASM_ACABA);
 
 /* 176 bytes: x19..x28, x29 (marco), x30 (vuelta), d8..d15 y relleno */
 static void *preparar_pila(char *tope, void (*fn)(void)) {

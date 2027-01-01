@@ -32,12 +32,15 @@ for x in range(100, 200):
 i.save('icono.png')"
 
 # ── errores ──
-"$LINCE" repartir juego.lince --para mac > salida.txt 2>&1 && mal "--para mac debería fallar" || \
-    { grep -qF -- "--para es windows o linux" salida.txt && ok "--para solo windows o linux" || mal "falta el error de --para"; }
+"$LINCE" repartir juego.lince --para consola > salida.txt 2>&1 && mal "--para consola debería fallar" || \
+    { grep -qF -- "--para es windows, linux, mac o web" salida.txt && ok "--para windows, linux, mac o web" || mal "falta el error de --para"; }
 "$LINCE" repartir juego.lince --icono no_existe.png > salida.txt 2>&1 && mal "un icono que no existe debería fallar" || \
     { grep -qF "No se puede leer el icono 'no_existe.png'" salida.txt && ok "el icono que no existe" || mal "falta el error del icono"; }
 
-if [ "$WIN" = 0 ]; then
+# ── La web, la .app de Mac y lo de Steam, desde cualquier sistema ──
+mkdir otros && ( cd otros && cp ../juego.lince ../icono.png . && $PY "$DIR/otros.py" "$LINCE" ) || fallos=$((fallos+1))
+
+if [ "$WIN" = 0 ] && [ "$(uname -s)" != Darwin ]; then
     # ── Linux: la carpeta, el .zip y el archivo único ──
     "$LINCE" repartir juego.lince --nombre "La Prueba Ñ" > salida.txt 2>&1 || { mal "repartir falló"; cat salida.txt; }
     [ -x "juego-linux/La Prueba Ñ" ] && ok "el ejecutable se llama como el juego" || mal "falta juego-linux/La Prueba Ñ"

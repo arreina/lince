@@ -1,0 +1,10 @@
+nombre: nulo idioma: nulo
+lograr: verdadero falso tiene: verdadero falso ["PRIMERO"]
+progreso: falso verdadero 2
+sumar: 1 5 2.5 2.5
+espera: falso
+enviado: {"puntos": 30, "mejora": verdadero, "puesto": 1}
+1  1200 verdadero
+abrir: falso
+steam.lograr() espera un nombre, como "PRIMER_FINAL" (el de Steamworks)
+olvidados: []

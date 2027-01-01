@@ -18,6 +18,8 @@
 #include "escritorio.h"
 #include "imagen.h"
 #include "version.h"
+#include "steam.h"
+#include "plataforma.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -264,26 +266,32 @@ static unsigned char *icono_256(const char *ruta, unsigned char **rgba, size_t *
     return png;
 }
 
+/* Un ejecutable de Mac: de un procesador o con los dos dentro */
+static int es_mach(const unsigned char *d) {
+    return !memcmp(d, "\xCA\xFE\xBA\xBE", 4) || !memcmp(d, "\xCF\xFA\xED\xFE", 4);
+}
+
 /* ── El Lince de otro sistema (para hacer el juego de Windows desde Linux, o al revés) ──
    Se busca en LINCE_WINDOWS / LINCE_LINUX (el ejecutable o su carpeta), en
    la carpeta lince-windows / lince-linux junto a este lince y en
    ~/.lince/windows / ~/.lince/linux. Es lo que hay dentro de las descargas
    de cada versión. */
-static int buscar_lince_para(int windows, char *exe, size_t max) {
+static int buscar_lince_para(const char *para, char *exe, size_t max) {
+    int windows = !strcmp(para, "windows"), mac = !strcmp(para, "mac");
     const char *nombre = windows ? "lince.exe" : "lince";
     char candidatos[4][1200];
     int n = 0;
-    const char *e = getenv(windows ? "LINCE_WINDOWS" : "LINCE_LINUX");
+    const char *e = getenv(windows ? "LINCE_WINDOWS" : mac ? "LINCE_MAC" : "LINCE_LINUX");
     if (e && e[0]) snprintf(candidatos[n++], sizeof candidatos[0], "%s", e);
     char yo[1024];
     if (empaquetado_ruta_ejecutable(yo, sizeof yo)) {
         char *b = (char *)base(yo);
         *b = '\0';
-        snprintf(candidatos[n++], sizeof candidatos[0], "%slince-%s", yo, windows ? "windows" : "linux");
+        snprintf(candidatos[n++], sizeof candidatos[0], "%slince-%s", yo, para);
     }
     const char *casa = getenv("HOME");
     if (!casa || !casa[0]) casa = getenv("USERPROFILE");
-    if (casa) snprintf(candidatos[n++], sizeof candidatos[0], "%s/.lince/%s", casa, windows ? "windows" : "linux");
+    if (casa) snprintf(candidatos[n++], sizeof candidatos[0], "%s/.lince/%s", casa, para);
     for (int i = 0; i < n; i++) {
         struct stat st;
         if (stat(candidatos[i], &st) != 0) continue;
@@ -292,7 +300,7 @@ static int buscar_lince_para(int windows, char *exe, size_t max) {
         size_t largo = 0;
         unsigned char *d = (unsigned char *)interprete_leer_bytes(exe, &largo);
         if (!d) continue;
-        int bien = largo > 4 && (windows ? d[0] == 'M' && d[1] == 'Z' : !memcmp(d, "\x7f" "ELF", 4));
+        int bien = largo > 4 && (windows ? d[0] == 'M' && d[1] == 'Z' : mac ? es_mach(d) : !memcmp(d, "\x7f" "ELF", 4));
         int misma = 0;                                   /* ¿de esta misma versión? */
         size_t lv = strlen(LINCE_VERSION);
         for (size_t k = 0; bien && !misma && k + lv + 1 < largo; k++)
@@ -302,11 +310,12 @@ static int buscar_lince_para(int windows, char *exe, size_t max) {
         if (!misma) printf("⚠  %s no parece de Lince %s: mejor el de esta misma versión.\n", exe, LINCE_VERSION);
         return 1;
     }
+    const char *sistema = windows ? "Windows" : mac ? "Mac" : "Linux";
     fprintf(stderr, "\n❌ Para hacer el juego de %s desde aquí hace falta el Lince de %s de esta versión:\n"
                     "   descarga lince-%s-%s.%s de https://github.com/arreina/lince/releases,\n"
                     "   descomprímelo y pon su carpeta en ~/.lince/%s (o di dónde está con %s=carpeta).\n\n",
-            windows ? "Windows" : "Linux", windows ? "Windows" : "Linux", LINCE_VERSION, windows ? "windows" : "linux",
-            windows ? "zip" : "tar.gz", windows ? "windows" : "linux", windows ? "LINCE_WINDOWS" : "LINCE_LINUX");
+            sistema, sistema, LINCE_VERSION, para, windows || mac ? "zip" : "tar.gz", para,
+            windows ? "LINCE_WINDOWS" : mac ? "LINCE_MAC" : "LINCE_LINUX");
     return 0;
 }
 
@@ -491,6 +500,246 @@ static int escribir_pagina(const char *ruta, const char *plantilla, const char *
     return fclose(f) == 0 && ok;
 }
 
+static int poner_archivo(const char *ruta, const void *datos, size_t n) {
+    FILE *f = fopen(ruta, "wb");
+    int ok = f && fwrite(datos, 1, n, f) == n;
+    if (f) ok = fclose(f) == 0 && ok;
+    return ok;
+}
+
+/* ── Steam ──
+   La biblioteca de Steamworks de ese sistema, junto al ejecutable: se busca en
+   el SDK que descargó quien hace el juego (LINCE_STEAMWORKS, ~/.lince/steam, o
+   la carpeta steam junto al juego). Nunca va con Lince. */
+static int copiar_steam(const char *sistema, const char *carpeta) {
+    const char *en_sdk, *nombre = steam_biblioteca(sistema, &en_sdk);
+    const char *casa = getenv("HOME"), *e = getenv("LINCE_STEAMWORKS");
+    if (!casa || !casa[0]) casa = getenv("USERPROFILE");
+    char dirs[3][1100], de[2400], a[2400];
+    int n = 0;
+    if (e && *e) snprintf(dirs[n++], sizeof dirs[0], "%s", e);
+    snprintf(dirs[n++], sizeof dirs[0], "steam");
+    if (casa) snprintf(dirs[n++], sizeof dirs[0], "%s/.lince/steam", casa);
+    snprintf(a, sizeof a, "%s%c%s", carpeta, SEP, nombre);
+    for (int i = 0; i < n; i++) {
+        const char *const DONDE[] = {"", "sdk/", NULL};
+        for (int k = 0; DONDE[k]; k++) {
+            snprintf(de, sizeof de, "%s/%s%s/%s", dirs[i], DONDE[k], en_sdk, nombre);
+            if (copiar(de, a, 0)) { printf("   + %s\n", nombre); return 1; }
+        }
+        snprintf(de, sizeof de, "%s/%s", dirs[i], nombre);
+        if (copiar(de, a, 0)) { printf("   + %s\n", nombre); return 1; }
+    }
+    fprintf(stderr, "\n❌ Falta %s, la biblioteca de Steamworks para este sistema.\n"
+                    "   Descarga el SDK de https://partner.steamgames.com (con tu cuenta de desarrollador),\n"
+                    "   descomprímelo y pon su carpeta en ~/.lince/steam (o di dónde está con LINCE_STEAMWORKS=carpeta).\n\n", nombre);
+    return 0;
+}
+
+/* Los logros que da el juego: los textos de lograr("...") y progreso("...") */
+static void logros_de(const char *codigo, FILE *f, int *van) {
+    static const char *const FN[] = {".lograr(\"", ".progreso(\"", NULL};
+    for (int k = 0; FN[k]; k++)
+        for (const char *p = codigo; (p = strstr(p, FN[k])) != NULL; ) {
+            p += strlen(FN[k]);
+            size_t l = strcspn(p, "\"\n");
+            if (p[l] != '"' || !l || memchr(p, '{', l)) continue;
+            int repetido = 0;
+            char busca[200];
+            for (int q = 0; FN[q] && l < 120 && !repetido; q++) {
+                snprintf(busca, sizeof busca, "%s%.*s\"", FN[q], (int)l, p);
+                const char *antes = strstr(codigo, busca);
+                repetido = antes && antes + strlen(FN[q]) < p;
+            }
+            if (!repetido) { fprintf(f, "       %.*s\n", (int)l, p); (*van)++; }
+        }
+}
+
+/* Lo que pide steamcmd para subir el juego, con un almacén (depot) por sistema
+   de los que ya estén repartidos: el número de la app más 1, 2 y 3 */
+static int escribir_steam(const char *archivo, const char *carpeta, const char *visible, const char *id, const char *app) {
+    static const char *const SIS[] = {"windows", "linux", "mac"};
+    char abs[2400], raiz[1100], r[2400];
+    size_t l = strlen(carpeta);
+    snprintf(raiz, sizeof raiz, "%s", carpeta);
+    for (int i = 0; i < 3; i++) {
+        size_t ls = strlen(SIS[i]);
+        if (l > ls && !strcmp(raiz + l - ls, SIS[i])) raiz[l - ls] = '\0';
+    }
+    long num = atol(app);
+    snprintf(r, sizeof r, "%ssteam.vdf", raiz);
+    FILE *f = fopen(r, "wb");
+    if (!f) return 0;
+    fprintf(f, "\"AppBuild\"\n{\n\t\"AppID\" \"%s\"\n\t\"Desc\" \"Lince\"\n\t\"BuildOutput\" \"steam-registro\"\n\t\"Depots\"\n\t{\n", app);
+    for (int i = 0; i < 3; i++) {
+        struct stat st;
+        char c[1200];
+        snprintf(c, sizeof c, "%s%s", raiz, SIS[i]);
+        if (stat(c, &st) != 0) continue;
+#ifdef _WIN32
+        if (!_fullpath(abs, c, sizeof abs)) snprintf(abs, sizeof abs, "%s", c);
+#else
+        char *t = realpath(c, NULL);
+        snprintf(abs, sizeof abs, "%s", t ? t : c);
+        free(t);
+#endif
+        fprintf(f, "\t\t\"%ld\"\n\t\t{\n\t\t\t\"ContentRoot\" \"", num + i + 1);
+        for (const char *p = abs; *p; p++) { if (*p == '\\' || *p == '"') fputc('\\', f); fputc(*p, f); }
+        fprintf(f, "\"\n\t\t\t\"FileMapping\" { \"LocalPath\" \"*\" \"DepotPath\" \".\" \"recursive\" \"1\" }\n"
+                   "\t\t\t\"FileExclusion\" \"LEEME.txt\"\n\t\t}\n");
+        printf("   · almacén %ld: %s\n", num + i + 1, c);
+    }
+    fprintf(f, "\t}\n}\n");
+    if (fclose(f) != 0) return 0;
+    char g[2400];
+    snprintf(g, sizeof g, "%ssteam.txt", raiz);
+    f = fopen(g, "wb");
+    if (!f) return 0;
+    char entera[2400];                       /* steamcmd quiere la ruta completa */
+#ifdef _WIN32
+    if (!_fullpath(entera, r, sizeof entera)) snprintf(entera, sizeof entera, "%s", r);
+#else
+    char *te = realpath(r, NULL);
+    snprintf(entera, sizeof entera, "%s", te ? te : r);
+    free(te);
+#endif
+    fprintf(f, "Subir «%s» a Steam (app %s)\n\n", visible, app);
+    fprintf(f, "1. Una vez, en https://partner.steamgames.com, en tu juego:\n"
+               "   - SteamPipe > Depots: un almacén por sistema: %ld (Windows), %ld (Linux) y %ld (Mac), cada uno con su\n"
+               "     sistema operativo.\n"
+               "   - Installation > General: qué se abre en cada sistema:\n"
+               "       Windows  %s.exe\n       Linux    %s\n       Mac      %s.app\n",
+            num + 1, num + 2, num + 3, visible, visible, visible);
+    fprintf(f, "   - Steam Cloud, para que las partidas vayan de un ordenador a otro, sin tocar el código. Una sola ruta:\n"
+               "       Root WinAppDataRoaming, Subdirectory Lince/%s, Pattern *.json, OS: All OSes\n"
+               "     y dos Root Overrides de WinAppDataRoaming, con «Replace Path» marcado:\n"
+               "       Linux -> LinuxXdgDataHome, lince/%s\n"
+               "       macOS -> MacAppSupport, Lince/%s\n"
+               "     (100 archivos y 10 MB por jugador van sobrados)\n", id, id, id);
+    fprintf(f, "   - Stats & Achievements > Achievements: los logros que da el código, con este nombre (API Name):\n");
+    int van = 0;
+    char *codigo = interprete_leer_fuente(archivo);
+    if (codigo) { logros_de(codigo, f, &van); free(codigo); }
+    if (!van) fprintf(f, "       (ninguno en %s: se dan con steam.lograr(\"NOMBRE\"))\n", base(archivo));
+    snprintf(g, sizeof g, "%smac", raiz);
+    struct stat stm;
+    if (stat(g, &stm) == 0)
+        fprintf(f, "   - Mac: Steam pide que la .app esté notarizada por Apple, y eso necesita una cuenta de desarrollador de\n"
+                   "     Apple, de pago. Sin ella, publícalo para Windows y Linux.\n");
+    snprintf(g, sizeof g, "%ssteam.txt", raiz);
+    fprintf(f, "   - Publish, para que lo anterior valga.\n\n"
+               "2. Cada vez que cambie el juego: repártelo otra vez para cada sistema y súbelo:\n\n"
+               "       steamcmd +login TU_USUARIO +run_app_build \"%s\" +quit\n\n"
+               "   (steamcmd está en la carpeta tools/ContentBuilder del SDK)\n"
+               "   Luego, en SteamPipe > Builds, pon esa versión en la rama default.\n\n", entera);
+    fprintf(f, "Para probar los logros antes de subirlo: pon un archivo steam_appid.txt con %s junto al .lince (y la\n"
+               "biblioteca de Steamworks), abre Steam y juega. No lo metas en lo que subes.\n", app);
+    if (fclose(f) != 0) return 0;
+    printf("   + %s\n   + %s: qué hay que poner en la web de Steam, paso a paso\n", r, g);
+    return 1;
+}
+
+/* ── Mac: Nombre.app ──
+   El ejecutable va sin tocar, con su firma, y el juego aparte, en
+   Contents/Resources (ver empaquetado_cargar). Se puede hacer desde cualquier
+   sistema; en un Mac, además, se firma entera. */
+static int repartir_mac(const char *archivo, const char *carpeta, const char *visible, const char *id, const char *fichero, const char *lince,
+                        const unsigned char *icono, size_t largo_icono, const char *const *extras, int num_extras, const char *steam) {
+    static const char *const SUB[] = {"", "/Contents", "/Contents/MacOS", "/Contents/Resources", "/Contents/Frameworks", NULL};
+    char app[1500], r[2400], dir[1300], yo[1300];
+    snprintf(app, sizeof app, "%s/%s.app", carpeta, fichero);
+    for (int i = 0; SUB[i]; i++) { snprintf(r, sizeof r, "%s%s", app, SUB[i]); CREAR_DIR(r); }
+
+    /* el ejecutable y SDL2 */
+    if (lince[0]) snprintf(yo, sizeof yo, "%s", lince);
+    else if (!empaquetado_ruta_ejecutable(yo, sizeof yo)) return 1;
+    snprintf(r, sizeof r, "%s/Contents/MacOS/juego", app);
+    if (!copiar(yo, r, 1)) { fprintf(stderr, "\n❌ No se pudo crear '%s'.\n\n", r); return 1; }
+    snprintf(dir, sizeof dir, "%s", yo);
+    *(char *)base(dir) = '\0';
+    const char *const SDL[] = {"libSDL2.dylib", "libSDL2-2.0.0.dylib", NULL};
+    const char *const DONDE[] = {"", "/opt/homebrew/lib/", "/usr/local/lib/", NULL};
+    int hay_sdl = 0;
+    for (int d = 0; DONDE[d] && !hay_sdl; d++)
+        for (int i = 0; SDL[i] && !hay_sdl; i++) {
+            char de[1500];
+            if (d && lince[0]) continue;                       /* la de otro sistema, solo junto a su lince */
+            snprintf(de, sizeof de, "%s%s", d ? DONDE[d] : dir, SDL[i]);
+            snprintf(r, sizeof r, "%s/Contents/Frameworks/libSDL2.dylib", app);
+            hay_sdl = copiar(de, r, 1);
+        }
+
+    /* el juego */
+    char *meta = escritorio_paquete_texto("carpeta", visible, id);
+    if (meta) empaquetado_poner_dato("lince:paquete", meta, strlen(meta));
+    free(meta);
+    if (icono) empaquetado_poner_dato("lince:icono.png", (const char *)icono, largo_icono);
+    snprintf(r, sizeof r, "%s/Contents/Resources/juego.paq", app);
+    if (empaquetado_crear_datos(archivo, r, extras, num_extras) != 0) return 1;
+
+    /* el icono (.icns con el PNG de 256) y la ficha */
+    size_t li = 0;
+    const unsigned char *png = icono ? icono : escritorio_icono(&li);
+    if (icono) li = largo_icono;
+    if (png && li) {
+        unsigned char *ic = malloc(li + 16);
+        if (ic) {
+            size_t t = li + 16, p = li + 8;
+            const unsigned char cab[16] = {'i', 'c', 'n', 's', (unsigned char)(t >> 24), (unsigned char)(t >> 16), (unsigned char)(t >> 8), (unsigned char)t,
+                                           'i', 'c', '0', '8', (unsigned char)(p >> 24), (unsigned char)(p >> 16), (unsigned char)(p >> 8), (unsigned char)p};
+            memcpy(ic, cab, 16);
+            memcpy(ic + 16, png, li);
+            snprintf(r, sizeof r, "%s/Contents/Resources/icono.icns", app);
+            poner_archivo(r, ic, t);
+            free(ic);
+        }
+    }
+    char nombre[1600];
+    a_html(visible, nombre, sizeof nombre);
+    snprintf(r, sizeof r, "%s/Contents/Info.plist", app);
+    FILE *f = fopen(r, "wb");
+    if (!f) return 1;
+    fprintf(f, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+               "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+               "<plist version=\"1.0\"><dict>\n"
+               "<key>CFBundleName</key><string>%s</string>\n<key>CFBundleDisplayName</key><string>%s</string>\n"
+               "<key>CFBundleIdentifier</key><string>org.lince.%s</string>\n"
+               "<key>CFBundleExecutable</key><string>juego</string>\n<key>CFBundleIconFile</key><string>icono</string>\n"
+               "<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n"
+               "<key>CFBundleShortVersionString</key><string>1.0</string>\n<key>CFBundleVersion</key><string>1</string>\n"
+               "<key>LSMinimumSystemVersion</key><string>11.0</string>\n"
+               "<key>LSApplicationCategoryType</key><string>public.app-category.games</string>\n"
+               "<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n", nombre, nombre, id);
+    if (fclose(f) != 0) return 1;
+    if (steam) {
+        snprintf(r, sizeof r, "%s/Contents/Frameworks", app);
+        if (!copiar_steam("mac", r)) return 1;
+    }
+    printf("   + %s.app\n", fichero);
+    int firmada = 0;
+#ifdef __APPLE__
+    char orden[3200], q[2800];
+    snprintf(orden, sizeof orden, "codesign --force --deep --sign - %s 2>/dev/null", lince_comillas(app, q, sizeof q));
+    firmada = system(orden) == 0;
+#endif
+    snprintf(r, sizeof r, "%s/LEEME.txt", carpeta);
+    f = fopen(r, "wb");
+    if (f) {
+        fprintf(f, "Juego hecho con Lince (https://arreina.github.io/lince)\n\n"
+                   "Para jugar: doble clic en %s.app (macOS 11 o más nuevo, con Intel o con Apple).\n\n"
+                   "La primera vez, macOS avisa de que no conoce a quien lo hizo. Para abrirlo:\n"
+                   "Ajustes del Sistema > Privacidad y seguridad > «Abrir igualmente».\n"
+                   "Si dice que está dañado, abre la app Terminal, escribe  xattr -cr  y un espacio,\n"
+                   "arrastra encima %s.app y pulsa Intro.\n", fichero, fichero);
+        fclose(f);
+        printf("   + LEEME.txt\n");
+    }
+    if (!hay_sdl) printf("\n⚠  No se encontró SDL2 (libSDL2.dylib) junto a ese Lince, así que no va dentro:\n"
+                         "   quien juegue necesitará instalarla (brew install sdl2).\n");
+    (void)firmada;
+    return 0;
+}
+
 static int repartir_web(const char *archivo, const char *carpeta, const char *visible, const char *id, const char *fichero,
                         const unsigned char *icono, size_t largo_icono, const char *const *extras, int num_extras) {
     char dir[1300], r[2700];
@@ -549,10 +798,10 @@ int repartir_crear(const char *archivo, const RepartirOpciones *op, const char *
     int windows = op->para ? !strcmp(op->para, "windows") : !strcmp(PLATAFORMA, "windows");
     int de_otro = op->para && strcmp(op->para, PLATAFORMA) != 0;
     const char *plataforma = op->para ? op->para : PLATAFORMA;
-    int escritorio = !strcmp(plataforma, "windows") || !strcmp(plataforma, "linux");   /* en macOS, lo de siempre */
+    int escritorio = !strcmp(plataforma, "windows") || !strcmp(plataforma, "linux");
     char lince_otro[1300] = "";
     int web = !strcmp(plataforma, "web");
-    if (de_otro && !web && !buscar_lince_para(windows, lince_otro, sizeof lince_otro)) return 1;
+    if (de_otro && !web && !buscar_lince_para(op->para, lince_otro, sizeof lince_otro)) return 1;
 
     char archivo_base[512];
     snprintf(archivo_base, sizeof archivo_base, "%s", base(archivo));
@@ -611,6 +860,21 @@ int repartir_crear(const char *archivo, const RepartirOpciones *op, const char *
         return r;
     }
 
+    char itch[1600], zip[1100];
+    snprintf(zip, sizeof zip, "%s.zip", carpeta);
+    if (!strcmp(plataforma, "mac")) {
+        int r = repartir_mac(archivo, carpeta, visible, id, fichero, lince_otro, icono, largo_icono, extras, num_extras, op->steam);
+        free(icono);
+        free(icono_rgba);
+        snprintf(itch, sizeof itch, "[[actions]]\nname = \"play\"\npath = \"%s/%s.app\"\n", base(carpeta), fichero);
+        if (r || repartir_zip_itch(carpeta, zip, itch) != 0) return 1;
+        if (op->steam && !escribir_steam(archivo, carpeta, visible, id, op->steam)) return 1;
+        printf("\n✅ Listo:\n   %s/ y %s: se descomprime y se juega, sin instalar nada (y el .zip se sube tal cual a itch.io)\n", carpeta, zip);
+        printf("   La primera vez, macOS pide confirmar que se abra: el LEEME.txt dice cómo. Ese aviso solo se quita firmando\n"
+               "   la app con una cuenta de desarrollador de Apple, que es de pago.\n\n");
+        return 0;
+    }
+
     /* 1. La carpeta: el juego, SDL2 y el LEEME (y el .zip, listo para itch.io) */
     char exe[1100];
     snprintf(exe, sizeof exe, windows ? "%s.exe" : "%s", fichero);
@@ -647,20 +911,16 @@ int repartir_crear(const char *archivo, const RepartirOpciones *op, const char *
     }
     escribir_leeme(carpeta, exe, hay_sdl, windows, unico[0] ? unico : NULL);
     printf("   + LEEME.txt\n");
-    if (!hay_sdl) {
-        if (!strcmp(plataforma, "mac"))
-            printf("\n⚠  En macOS SDL2 no se incluye: quien juegue necesitará instalarla (brew install sdl2).\n");
-        else
-            printf("\n⚠  No se encontró SDL2 %s, así que no va dentro:\n"
-                   "   quien juegue necesitará instalarla.\n", de_otro ? "junto a ese Lince" : "en este equipo");
-    }
+    if (!hay_sdl)
+        printf("\n⚠  No se encontró SDL2 %s, así que no va dentro:\n"
+               "   quien juegue necesitará instalarla.\n", de_otro ? "junto a ese Lince" : "en este equipo");
 
-    char zip[1100], itch[1600];
-    snprintf(zip, sizeof zip, "%s.zip", carpeta);
+    if (op->steam && !copiar_steam(plataforma, carpeta)) return 1;
     snprintf(itch, sizeof itch, "[[actions]]\nname = \"play\"\npath = \"%s/%s\"\n", base(carpeta), exe);
     if (repartir_zip_itch(carpeta, zip, escritorio ? itch : NULL) != 0) return 1;
     free(icono);
     free(icono_rgba);
+    if (op->steam && !escribir_steam(archivo, carpeta, visible, id, op->steam)) return 1;
     printf("\n✅ Listo:\n");
     printf("   %s/ y %s: se descomprime y se juega, sin instalar nada (y el .zip se sube tal cual a itch.io)\n", carpeta, zip);
     if (ruta_unico[0] && windows) printf("   %s: el instalador, todo en un archivo (menú Inicio y desinstalar como cualquier programa)\n", ruta_unico);
@@ -697,36 +957,44 @@ int repartir_zip(const char *carpeta, const char *zip) { return repartir_zip_itc
 
 int repartir_zip_itch(const char *carpeta, const char *zip, const char *itch) { return zip_de(carpeta, zip, itch, 1); }
 
+/* Los archivos de una carpeta y de sus subcarpetas, sin los ocultos */
+static void listar(const char *carpeta, const char *dentro, char **nombres, int *n, int max) {
+    char ruta[2400], sub[1200];
+    struct stat st;
+#ifdef _WIN32
+    snprintf(ruta, sizeof ruta, "%s\\%s*", carpeta, dentro);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(ruta, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const char *x = fd.cFileName;
+#else
+    snprintf(ruta, sizeof ruta, "%s/%s", carpeta, dentro);
+    DIR *d = opendir(ruta);
+    struct dirent *e;
+    while (d && (e = readdir(d)) != NULL) {
+        const char *x = e->d_name;
+#endif
+        if (x[0] == '.' || *n >= max) continue;
+        snprintf(sub, sizeof sub, "%s%s", dentro, x);
+        snprintf(ruta, sizeof ruta, "%s/%s", carpeta, sub);
+        if (stat(ruta, &st) != 0) continue;
+        if ((st.st_mode & S_IFMT) == S_IFDIR) { strcat(sub, "/"); listar(carpeta, sub, nombres, n, max); }
+        else if ((st.st_mode & S_IFMT) == S_IFREG) nombres[(*n)++] = strdup(sub);
+#ifdef _WIN32
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+#else
+    }
+    if (d) closedir(d);
+#endif
+}
+
 /* con_raiz: los archivos, dentro de una carpeta; sin ella, sueltos (itch.io busca index.html en la raíz) */
 static int zip_de(const char *carpeta, const char *zip, const char *itch, int con_raiz) {
-    /* archivos de la carpeta (sin subcarpetas: repartir la deja plana) */
-    char *nombres[512];
+    char *nombres[512];              /* con su ruta desde la carpeta (las .app de Mac tienen subcarpetas) */
     int n = 0;
-#ifdef _WIN32
-    char patron[1100];
-    snprintf(patron, sizeof patron, "%s\\*", carpeta);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(patron, &fd);
-    if (h != INVALID_HANDLE_VALUE) {
-        do {
-            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && n < 512) nombres[n++] = strdup(fd.cFileName);
-        } while (FindNextFileA(h, &fd));
-        FindClose(h);
-    }
-#else
-    DIR *d = opendir(carpeta);
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL && n < 512) {
-            if (e->d_name[0] == '.') continue;
-            char r[2048];
-            struct stat st;
-            snprintf(r, sizeof r, "%s/%s", carpeta, e->d_name);
-            if (stat(r, &st) == 0 && S_ISREG(st.st_mode)) nombres[n++] = strdup(e->d_name);
-        }
-        closedir(d);
-    }
-#endif
+    listar(carpeta, "", nombres, &n, 512);
     qsort(nombres, (size_t)n, sizeof(char *), comparar);
 
     FILE *f = fopen(zip, "wb");
@@ -765,7 +1033,7 @@ static int zip_de(const char *carpeta, const char *zip, const char *itch, int co
             if (stat(r, &st) == 0 && (st.st_mode & 0111)) modo = 0100755;
 #else
             size_t l = strlen(nombres[i]);
-            if (l > 4 && _stricmp(nombres[i] + l - 4, ".exe") == 0) modo = 0100755;
+            if ((l > 4 && _stricmp(nombres[i] + l - 4, ".exe") == 0) || strstr(nombres[i], ".app/Contents/MacOS/")) modo = 0100755;
 #endif
         }
         EntradaZip *z = &ent[ne++];
