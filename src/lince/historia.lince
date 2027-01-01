@@ -1023,6 +1023,12 @@ funcion _ir_a_linea(numero linea): logico {
     para (i = 0; i < pasos.longitud(); i++) {
         si pasos[i]["linea"] >= linea y (meta < 0 o pasos[i]["linea"] < pasos[meta]["linea"]) y pasos[i]["op"] != "salto" { meta = i }
     }
+    # en una respuesta, se ven todas las que hay para elegir
+    para (i = 0; i < pasos.longitud(); i++) {
+        si pasos[i]["op"] == "elegir" {
+            para cada diccionario r en pasos[i]["respuestas"] { si r["linea"] == linea { meta = i } }
+        }
+    }
     si meta < 0 { devolver falso }
     sea camino = _camino(0, meta)
     si camino.longitud() == 0 { camino = _camino(_seccion_de(meta)["paso"], meta) }

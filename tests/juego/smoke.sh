@@ -1179,7 +1179,7 @@ juego.abrir("linea", 640, 360)
 historia.cargar("cuento.historia")
 escribir("{historia.escena()} {historia.valor("puntos")} {historia.evento()}")
 H
-for caso in "17 casa 1 dado" "28 calle 1 nulo" "24 nunca 2 nulo"; do
+for caso in "17 casa 1 dado" "13 casa 2 nulo" "28 calle 1 nulo" "24 nunca 2 nulo"; do
     set -- $caso
     r="$(cd h && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g46" LINCE_HISTORIA_LINEA=$1 "$LINCE" linea.lince 2>&1)"
     [ "$(echo $r)" = "$2 $3 $4" ] && ok "historia: LINCE_HISTORIA_LINEA=$1 llega a $2" || mal "historia: línea $1: $r"
