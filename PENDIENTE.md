@@ -158,6 +158,11 @@ rompe. El orden puede cambiar si un juego de verdad (o lince-motor) pide antes o
 - [x] Juego en red (`red`), filtros de imagen (`filtro`, `deformar`) y personajes de huesos (`huesos`).
 - [ ] Probar `red` en un móvil de verdad y entre Windows y Linux.
 
+### 2.15 — Novelas visuales (lo pidió el autor)
+- [x] Módulo `historia`: el guion en un `.historia`, con todo lo que lleva una novela visual.
+- [x] `lince comprobar` y `lince compilar` entienden los `.historia`.
+- [ ] Colorear los `.historia` en VS Code y Sublime (en lince-motor sí tienen su editor).
+
 ### 2.5 — Enemigos con cabeza (publicada)
 - [x] Máquinas de estados (patrullar, perseguir, atacar, huir) y comportamientos de movimiento
   (seguir, huir, esquivar, rodear, en grupo), escritos en Lince.

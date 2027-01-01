@@ -6,6 +6,8 @@
  * archivo que importa, o un 'importar' que no encuentra lo que busca. Lo demás
  * son avisos. De lo importado solo se mira la sintaxis: sus avisos se ven al
  * comprobar cada archivo, porque uno suelto puede usar cosas de quien lo importa.
+ * También mira los guiones del módulo historia (.historia), sueltos o los que
+ * carga el programa.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +17,8 @@
 #include "paquetes.h"
 #include "revisor.h"
 #include "lsp.h"
+#include "lexer.h"
+#include "parser.h"
 
 typedef struct { char *archivo, *mensaje; int linea, columna, ancho, error; } Problema;
 
@@ -104,6 +108,63 @@ static void mirar_imports(Nodo *programa, const char *archivo, const char *desde
     free(l.v);
 }
 
+/* ── Los guiones del módulo historia ──
+   Los lee el propio módulo (src/lince/historia.lince): aquí solo se le pregunta. */
+static int termina_en(const char *s, const char *fin) {
+    size_t a = strlen(s), b = strlen(fin);
+    return a > b && !strcmp(s + a - b, fin);
+}
+
+static void mirar_historia(const char *ruta) {
+    size_t n = strlen(ruta);
+    char *codigo = malloc(n * 2 + 200), *o = codigo;
+    o += sprintf(o, "importar \"historia\"\nsea lo_que_hay = historia.revisar_texto(\"");
+    for (const char *p = ruta; *p; p++) { if (strchr("\"\\{", *p)) *o++ = '\\'; *o++ = *p; }
+    strcpy(o, "\")\n");
+    Interprete *interp = interprete_crear();
+    int cnt = 0;
+    Lexer *lx = lexer_crear(codigo);
+    Token *tok = lexer_tokenizar(lx, &cnt);
+    Nodo *programa = parser_parsear(parser_crear(tok, cnt));
+    char msg[1200] = "";
+    if (interprete_ejecutar_recargable(interp, programa, msg, sizeof msg) != 0) { apuntar(ruta, 1, -1, 0, 1, msg); free(codigo); return; }
+    Valor *v = NULL;
+    for (int i = 0; i < interp->global->cantidad; i++)
+        if (!strcmp(interp->global->vars[i].nombre, "lo_que_hay")) v = interp->global->vars[i].valor;
+    char *t = v && v->tipo == VAL_TEXTO ? strdup(v->texto) : strdup("");
+    for (char *l = t; *l; ) {
+        char *fin = strchr(l, '\n'), *a = strchr(l, '\t'), *b = a ? strchr(a + 1, '\t') : NULL;
+        if (!fin || !b || b > fin) break;
+        *fin = *b = '\0';
+        apuntar(ruta, atoi(a + 1), -1, 0, l[0] == 'e', b + 1);
+        l = fin + 1;
+    }
+    free(t);
+    free(codigo);
+}
+
+/* historia.cargar("x.historia") en el programa: también se mira */
+static void mirar_historias(const char *codigo) {
+    int cnt = 0;
+    Lexer *lx = lexer_crear(codigo);
+    Token *tok = lexer_tokenizar(lx, &cnt);
+    for (int i = 2; i < cnt; i++) {
+        if (tok[i].tipo != TOK_TEXTO || !tok[i].valor || !termina_en(tok[i].valor, ".historia")) continue;
+        if (tok[i - 1].tipo != TOK_PAREN_IZQ || !tok[i - 2].valor || strcmp(tok[i - 2].valor, "cargar") != 0) continue;
+        char ruta[1100];
+        const char *b = strrchr(_archivo, '/');
+        snprintf(ruta, sizeof ruta, "%.*s%s", tok[i].valor[0] == '/' || !b ? 0 : (int)(b - _archivo + 1), _archivo, tok[i].valor);
+        FILE *f = fopen(ruta, "rb");
+        if (!f) { snprintf(ruta, sizeof ruta, "%s", tok[i].valor); f = fopen(ruta, "rb"); }
+        if (f) { fclose(f); mirar_historia(ruta); }
+        else {
+            char msg[1300];
+            snprintf(msg, sizeof msg, "No encuentro la historia '%s'.", tok[i].valor);
+            apuntar(_archivo, tok[i].linea, -1, 0, 1, msg);
+        }
+    }
+}
+
 /* ── Contarlo ── */
 static void json_texto(const char *s) {
     putchar('"');
@@ -168,7 +229,7 @@ int comprobar_ejecutar(int argc, char *argv[]) {
         else ruta = argv[i];
     }
     if (!_archivo) {
-        fprintf(stderr, "\n❌ Uso: lince comprobar [--estricto] [--json] <archivo.lince>\n"
+        fprintf(stderr, "\n❌ Uso: lince comprobar [--estricto] [--json] <archivo.lince o .historia>\n"
                         "   --estricto: los avisos también cuentan como fallo (sale con 1)\n"
                         "   --json: el resultado, para otro programa\n\n");
         return 1;
@@ -178,6 +239,10 @@ int comprobar_ejecutar(int argc, char *argv[]) {
         if (json) { apuntar(_archivo, 1, -1, 0, 1, "No se encontró el archivo."); return contar(1, estricto); }
         fprintf(stderr, "\n❌ Error:\n   No se encontró el archivo '%s'.\n   Comprueba que la ruta sea correcta.\n\n", _archivo);
         return 1;
+    }
+    if (termina_en(_archivo, ".historia")) {
+        mirar_historia(_archivo);
+        return contar(json, estricto);
     }
     if (solo_sintaxis) { lsp_avisos(codigo, NULL); return 0; }
 
@@ -201,5 +266,6 @@ int comprobar_ejecutar(int argc, char *argv[]) {
     revisor_callar_imports(1);
     Nodo *programa = lsp_avisos(codigo, apuntar_aviso);  /* sin --json, un error de sintaxis se dice aquí y termina */
     mirar_imports(programa, _archivo, _archivo, 1);
+    mirar_historias(codigo);
     return contar(json, estricto);
 }

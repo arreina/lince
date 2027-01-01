@@ -28,7 +28,7 @@ all: $(BIN)
 lince_res.o: src/recursos/lince.rc src/recursos/lince.ico src/recursos/lince.manifest
 	windres src/recursos/lince.rc -O coff -o $@
 
-$(BIN): $(SRC) $(RES) src/version.h src/corrutina.h src/juego.h src/ogg.h src/imagen.h src/letra.h src/biblioteca_juego.h src/texto_guia.h src/texto_especificacion.h src/icono_lince.h
+$(BIN): $(SRC) $(RES) src/version.h src/corrutina.h src/juego.h src/ogg.h src/imagen.h src/letra.h src/biblioteca_juego.h src/biblioteca_historia.h src/texto_guia.h src/texto_especificacion.h src/icono_lince.h
 	$(CC) $(CFLAGS) -o $(BIN) $(SRC) $(RES) $(LDFLAGS)
 	@echo "✅ Lince compilado — usa: ./$(BIN) archivo.lince"
 

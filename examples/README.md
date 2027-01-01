@@ -39,6 +39,8 @@ Y se reparten como un único ejecutable:
 
 | `16_en_red.lince` | C para crear la partida, U para unirse; flechas o WASD | **juego en red** (`red`): hasta cuatro jugadores en la misma wifi, con quien crea la partida moviendo a todos |
 
+| `17_novela/` (`cd examples/17_novela` y `lince novela.lince`) | espacio, clic o dedo para seguir; flechas o ratón para elegir; Esc, el menú | una **novela visual** (`historia`): el guion va en `novela.historia`, un texto que se lee como una obra de teatro, con respuestas que cambian lo que pasa y tres finales. Sin un solo dibujo: donde falta uno sale una silueta |
+
 Todos terminan con **Esc** (en la aventura, Esc abre la pausa, que tiene «Salir»).
 
 ## Probar el equipo

@@ -1,0 +1,67 @@
+# Una historia corta con dos personajes, tres finales y ningún dibujo: donde
+# falta uno, el módulo pone una silueta con su nombre. Pon arte/parada.png o
+# arte/vera_contenta.png y saldrán solos.
+# Abre este archivo al lado del juego: se lee como un guion de teatro.
+
+@titulo El último autobús
+@autor Un lince con insomnio
+
+@personaje vera "Vera" #ffb86b
+@personaje conductor "El conductor" #8be9fd
+
+== parada
+@fondo parada
+Las doce menos dos minutos. En la parada solo estás tú, y una farola que no se decide.
+@entra vera derecha
+vera: ¿También esperas el [color]cero[/color]?
+@pon confianza = 0
+* ¿El cero? No sabía que hubiera un cero.
+    vera contenta: Nadie lo sabe. Por eso siempre hay sitio.
+    @pon confianza + 1
+* Espero el 27.
+    vera seria: El 27 dejó de pasar hace una hora.[pausa 0.6] Lo siento.
+@pregunta nombre ¿Cómo te llamas?
+vera: Encantada, {nombre}. Yo soy Vera. Llevo esperando... [lento]bastante.[/lento]
+* Le ofreces un chicle
+    vera contenta: ¡De menta! Hacía años.
+    @pon confianza + 1
+* Miras el reloj
+    Las doce menos dos minutos. Todavía.
+@temblor
+[tiembla]Algo enorme frena delante de la parada.[/tiembla]
+
+== autobus
+@fondo #1c2340 fundido 1
+@entra conductor izquierda
+conductor: Billetes.[pausa 0.5] Se paga con un recuerdo.
+* Pagas con el verano de los once años
+    @pon pago = "verano"
+    Lo sacas del bolsillo. Huele a cloro y a tortilla.
+    conductor contento: Este vale por dos.
+    @pon confianza + 1
+* Pagas con la lista de la compra
+    @pon pago = "lista"
+    conductor serio: Leche, huevos, pilas. [pausa 0.4]Pase, pero de pie.
+* No subes -> farola
+* Invitas a Vera [si confianza > 1] -> juntos
+
+vera: Bueno. Pues aquí nos despedimos, {nombre}.
+@sale vera
+El autobús arranca. Por la ventana, Vera dice adiós con la mano.
+@si pago = "verano"
+    Ya no te acuerdas de qué verano era, pero sonríes.
+@final "Un asiento de ventanilla"
+
+== juntos
+vera contenta: ¿De verdad?
+conductor: Dos. [pausa 0.6]Hoy invita la casa.
+@fondo #ff9e6b fundido 2
+Cuando miras otra vez por la ventana, está amaneciendo.
+@final "El turno de mañana"
+
+== farola
+@sale todos
+@fondo parada
+El autobús se va sin ti. La farola, por fin, se decide: se enciende.
+Las doce en punto.
+@final "A pie"

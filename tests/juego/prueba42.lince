@@ -1,0 +1,40 @@
+# El módulo historia: leer el guion, jugarlo, respuestas, cuentas, eventos,
+# volver atrás, guardar y cargar
+importar "juego"
+importar "historia"
+importar "archivos"
+
+sea r = historia.resumen("historia/cuento.historia")
+escribir("titulo: {r["titulo"]}, palabras: {r["palabras"] > 10}")
+para cada diccionario s en r["escenas"] { escribir("escena {s["nombre"]} -> {s["va"]}") }
+escribir("finales: {r["finales"]}")
+para cada diccionario p en historia.revisar("historia/mal.historia") { escribir("{p["tipo"]} {p["linea"]}: {p["mensaje"]}") }
+intentar { historia.cargar("historia/mal.historia") } capturar (error e) { escribir("error: {e.mensaje}") }
+intentar { historia.jugar() } capturar (error e) { escribir("error: {e.mensaje}") }
+
+juego.abrir("historia", 640, 360)
+intentar { historia.cargar("historia/cuento.historia", {"menus": falso}) } capturar (error e) { escribir("error: {e.mensaje}") }
+historia.cargar("historia/cuento.historia", {"menu": falso, "velocidad": 500})
+sea n = 0
+sea lo_ultimo = ""
+mientras juego.abierto() y n < 400 {
+    n = n + 1
+    historia.jugar()
+    si n == 45 { escribir("volver: {historia.volver()}") }
+    si n == 110 {
+        historia.guardar(3)
+        historia.poner("puntos", 99)
+    }
+    si n == 112 {
+        escribir("sin guardar: {historia.recuperar(5)}, guardada: {historia.recuperar(3)}, puntos: {historia.valor("puntos")}")
+    }
+    si historia.evento() == "dado" y n > 180 {
+        escribir("evento dado: {historia.datos()}")
+        historia.seguir(4)
+    }
+    sea ahora = "{historia.escena()} puntos={historia.valor("puntos")} resultado={historia.valor("resultado")} evento={historia.evento()} fin={historia.terminada()}"
+    si ahora != lo_ultimo { escribir(ahora) }
+    lo_ultimo = ahora
+    juego.presentar()
+}
+escribir("final: {historia.final()}")

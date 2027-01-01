@@ -1,0 +1,19 @@
+@titulo La siesta
+@personaje lince "Lince" #ffcf6b
+@personaje casa "Casa"
+
+== huerto
+@fondo #6fae5a
+@entra casa 80
+@entra lince quieto izquierda
+lince: Hoy no cazo. Hoy [color]siesta[/color].
+@pon fruta = 0
+* ¿Y si te traigo una sandía?
+    @pon fruta + 1
+    lince: Entonces hablamos.
+* Duerme, duerme -> dormido
+@final "Sandía para dos"
+
+== dormido
+lince: [lento]Zzz...[/lento]
+@final "Siesta entera"

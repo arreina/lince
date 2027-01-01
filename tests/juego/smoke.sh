@@ -1109,4 +1109,97 @@ p = abre("huesos"); casos.append((p(110, 60) == (0, 255, 0) and p(120, 70) == (0
 for bien, nombre in casos: print("  ✅ 2.14, píxel:" if bien else "  ❌ 2.14, píxel:", nombre)
 sys.exit(0 if all(b for b, _ in casos) else 1)
 PY3
-[ "$fallos" -eq 0 ] && echo "✅ Juego: todo correcto" || { cat salida.txt salida2.txt salida3.txt salida4.txt errores4.txt salida5.txt salida6.txt salida7.txt salida8.txt salida9.txt salida10.txt salida11.txt salida12.txt salida13.txt salida14.txt salida15.txt salida16.txt salida17.txt salida18.txt salida19.txt salida20.txt salida21.txt salida22.txt salida23.txt salida24.txt salida25.txt salida26.txt salida27.txt salida28.txt salida29.txt salida30.txt salida31.txt salida32.txt salida33.txt salida34.txt salida35.txt salida36.txt salida37.txt salida38.txt salida39.txt salida40.txt salida41.txt salida42.txt salida43.txt salida44.txt salida45.txt salida47.txt salida48.txt salida5b.txt; exit 1; }
+# ── 2.15: el módulo historia (novelas visuales) ──
+mkdir -p g42
+(cd "$DIR" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g42" \
+    LINCE_JUEGO_GUION="20:espacio:2,32:abajo:2,40:espacio:2,60:espacio:2,80:abajo:2,95:espacio:2,120:espacio:2,150:espacio:2,210:espacio:2,240:espacio:2,270:espacio:2,300:espacio:2,330:espacio:2" \
+    timeout 60 "$LINCE" prueba42.lince) > salida49.txt 2>&1
+[ $? -eq 0 ] && ok "la prueba de historia termina bien" || mal "la prueba de historia falló"
+cat > espera49.txt <<'LINEAS'
+titulo: El cuento, palabras: verdadero
+escena casa -> ["nunca", "calle"]
+escena nunca -> ["fin"]
+escena calle -> []
+finales: ["Paseo"]
+error 1: No conozco la orden @fond: ¿querías decir @fondo?
+error 2: La cuenta «x >» está a medias
+error 4: No hay ninguna escena «caza»: ¿querías decir «casa»?
+aviso 5: A la escena «casa» no se llega desde ningún sitio
+aviso 6: «Marta» no es ningún personaje. Si lo es, falta @personaje marta; si es narración, empieza la línea con dos puntos
+error 7: Ya hay otra escena que se llama «casa»
+error 8: Este @sino no va detrás de ningún @si con la misma sangría
+error: cargar(): historia/mal.historia, línea 1: No conozco la orden @fond: ¿querías decir @fondo?
+error: jugar(): la ventana no está abierta: llama a juego.abrir() primero
+error: historia.cargar() no tiene la opción "menus": ¿querías decir "menu"?
+casa puntos=0 resultado=0 evento=nulo fin=falso
+casa puntos=2 resultado=0 evento=nulo fin=falso
+volver: verdadero
+casa puntos=1 resultado=0 evento=dado fin=falso
+casa puntos=99 resultado=0 evento=dado fin=falso
+sin guardar: falso, guardada: verdadero, puntos: 1
+casa puntos=1 resultado=0 evento=dado fin=falso
+evento dado: 1 6
+casa puntos=1 resultado=4 evento=nulo fin=falso
+calle puntos=1 resultado=4 evento=nulo fin=falso
+calle puntos=1 resultado=4 evento=nulo fin=verdadero
+final: Paseo
+LINEAS
+# en Windows las líneas acaban en \r, y no hay cmp ni diff
+[ "$(cat espera49.txt)" = "$(tr -d '\r' < salida49.txt)" ] && ok "historia: leer, elegir, contar, volver, guardar, cargar, eventos y final" \
+    || { mal "historia no hace lo que debe"; cat salida49.txt; }
+# el menú: la tecla que lo abre no lo cierra, guarda en un hueco y se carga desde la portada
+mkdir -p h/arte h/arte/ana g43
+cp "$DIR/historia/cuento.historia" h/
+cat > h/novela.lince <<'H'
+importar "juego"
+importar "historia"
+juego.abrir("novela", 640, 360)
+historia.cargar("cuento.historia")
+mientras juego.abierto() {
+    historia.jugar()
+    juego.presentar()
+}
+H
+python3 - <<'PY4'
+import struct
+def bmp(ruta, r, g, b):
+    d = bytes((b, g, r, 0)) * 16
+    open(ruta, "wb").write(b"BM" + struct.pack("<IHHI", 54 + len(d), 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, 4, 4, 1, 32, 0, len(d), 0, 0, 0, 0) + d)
+bmp("h/arte/salon.bmp", 0, 0, 200); bmp("h/arte/ana_alegre.bmp", 200, 0, 0); bmp("h/arte/ana/triste.bmp", 0, 200, 0)
+bmp("h/arte/cuadro.bmp", 9, 9, 9); bmp("h/arte/no_se_usa.bmp", 1, 1, 1)
+PY4
+(cd h && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g43" LINCE_JUEGO_FOTOGRAMAS=150 \
+    LINCE_JUEGO_GUION="10:espacio:2,40:espacio:2,70:escape:2,80:abajo:2,90:espacio:2,110:espacio:2" timeout 30 "$LINCE" novela.lince) > salida50.txt 2>&1
+[ $? -eq 0 ] && [ -f g43/historia_1.json ] && ok "historia: el menú se abre con Escape y guarda en el hueco 1" || mal "historia: el menú no guarda"
+(cd h && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g44" LINCE_JUEGO_FOTOGRAMAS=5 LINCE_HISTORIA_ESCENA=nada "$LINCE" novela.lince) 2>&1 \
+    | grep -q 'no hay ninguna escena "nada"' && ok "historia: LINCE_HISTORIA_ESCENA empieza por esa escena" || mal "historia: LINCE_HISTORIA_ESCENA"
+cat > h/linea.lince <<'H'
+importar "juego"
+importar "historia"
+juego.abrir("linea", 640, 360)
+historia.cargar("cuento.historia")
+escribir("{historia.escena()} {historia.valor("puntos")} {historia.evento()}")
+H
+for caso in "17 casa 1 dado" "13 casa 2 nulo" "28 calle 1 nulo" "24 nunca 2 nulo"; do
+    set -- $caso
+    r="$(cd h && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g46" LINCE_HISTORIA_LINEA=$1 "$LINCE" linea.lince 2>&1)"
+    [ "$(echo $r)" = "$2 $3 $4" ] && ok "historia: LINCE_HISTORIA_LINEA=$1 llega a $2" || mal "historia: línea $1: $r"
+done
+# lince comprobar lee los guiones; compilar mete dentro el guion con sus dibujos, y solo los que usa
+(cd "$DIR" && "$LINCE" comprobar historia/mal.historia) > salida51.txt 2>&1
+[ $? -eq 1 ] && grep -q 'Error en línea 4' salida51.txt && ok "comprobar lee un .historia" || mal "comprobar con un .historia"
+(cd h && "$LINCE" comprobar --estricto novela.lince) > /dev/null 2>&1 && ok "comprobar mira la historia que carga el programa" || mal "comprobar: la historia buena da problemas"
+(cd h && sed -i 's/-> calle/-> caye/' cuento.historia && ! "$LINCE" comprobar novela.lince > /dev/null 2>&1 && sed -i 's/-> caye/-> calle/' cuento.historia) \
+    && ok "comprobar: un fallo en la historia es un fallo del juego" || mal "comprobar no ve el fallo de la historia"
+(cd h && "$LINCE" compilar novela.lince -o ../novela) > salida52.txt 2>&1
+bien=1
+for n in cuento.historia arte/salon.bmp arte/ana_alegre.bmp arte/ana/triste.bmp arte/cuadro.bmp; do grep -q "+ $n" salida52.txt || { bien=0; echo "   falta $n"; }; done
+grep -q no_se_usa salida52.txt && bien=0
+[ $bien -eq 1 ] && ok "compilar mete la historia y los dibujos que nombra" || { mal "compilar con una historia"; cat salida52.txt; }
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g45" LINCE_JUEGO_FOTOGRAMAS=60 LINCE_HISTORIA_ESCENA=casa LINCE_JUEGO_CAPTURA="$T/nov.bmp" timeout 20 ./novela > salida53.txt 2>&1 \
+    && python3 -c "
+import struct
+d=open('nov.bmp','rb').read();o=struct.unpack_from('<I',d,10)[0];w,h=struct.unpack_from('<ii',d,18);B=struct.unpack_from('<H',d,28)[0]//8
+i=o+(abs(h)//2)*((w*B+3)&~3)+(w//2)*B
+exit(0 if d[i]>40 and d[i+2]==0 else 1)" && ok "el juego compilado encuentra su historia y su fondo" || mal "el juego compilado no encuentra la historia"
+[ "$fallos" -eq 0 ] && echo "✅ Juego: todo correcto" || { cat salida.txt salida2.txt salida3.txt salida4.txt errores4.txt salida5.txt salida6.txt salida7.txt salida8.txt salida9.txt salida10.txt salida11.txt salida12.txt salida13.txt salida14.txt salida15.txt salida16.txt salida17.txt salida18.txt salida19.txt salida20.txt salida21.txt salida22.txt salida23.txt salida24.txt salida25.txt salida26.txt salida27.txt salida28.txt salida29.txt salida30.txt salida31.txt salida32.txt salida33.txt salida34.txt salida35.txt salida36.txt salida37.txt salida38.txt salida39.txt salida40.txt salida41.txt salida42.txt salida43.txt salida44.txt salida45.txt salida47.txt salida48.txt salida49.txt salida50.txt salida5b.txt; exit 1; }

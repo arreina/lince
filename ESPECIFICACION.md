@@ -1,4 +1,4 @@
-# 🐆 Lince — Especificación del Lenguaje v2.14
+# 🐆 Lince — Especificación del Lenguaje v2.15
 
 ## Filosofía
 
@@ -1051,6 +1051,7 @@ importar "juego"
 importar "anuncios"     # anuncios recompensados (Android)
 importar "compras"      # compras en Google Play (Android)
 importar "red"          # partidas en red
+importar "historia"     # novelas visuales e historias con decisiones
 ```
 
 ### `matematica`
@@ -1268,6 +1269,121 @@ mensaje ocupa 64 KB como mucho, y a quien no dice nada en 20 segundos se le da p
 nombre en vez de una dirección, `unirse` puede parar el juego un momento mientras lo busca.
 
 Un `.apk` o `.aab` lleva el permiso `INTERNET` solo si el juego importa `red` (o anuncios o compras).
+
+### `historia`
+
+Novelas visuales e historias con decisiones. La historia se escribe aparte, en un archivo de texto
+`.historia` que se lee como un guion de teatro, y el módulo pone lo demás: portada, guardar y cargar,
+volver atrás, historial, avance automático, saltar lo ya leído, galería, finales y opciones.
+
+```lince
+importar "juego"
+importar "historia"
+
+juego.abrir("El faro", 1280, 720)
+historia.cargar("faro.historia", {"fuente": "arte/letra.ttf"})
+mientras juego.abierto() {
+    historia.jugar()
+    juego.presentar()
+}
+```
+
+```
+@titulo El faro
+@personaje lia "Lía" #ff9ac0
+
+== llegada
+@fondo playa fundido 1
+Amanece. El mar está tan quieto que parece de cristal.
+@entra lia alegre izquierda
+lia: ¡Buenos días! ¿Has dormido [color]algo[/color]?
+@pon amistad = 0
+* Como un tronco
+    lia triste: Qué envidia.
+* Nada. ¿Desayunamos?
+    @pon amistad + 1
+* Me voy -> puerto
+@si amistad > 0
+    lia alegre: ¡Claro!
+@final "Con churros"
+
+== puerto
+Aquí no hay nadie.
+```
+
+**El guion.** Una línea, una cosa. Las escenas se siguen una a otra si nada dice lo contrario.
+
+| Línea | Qué hace |
+|---|---|
+| `Amanece.` · `: Nota: no hay nadie.` | lo cuenta el narrador; con `:` delante aunque dentro haya dos puntos |
+| `lia: Hola.` · `lia triste: Hola.` | lo dice un personaje; con un gesto, además cambia de cara |
+| `== puerto` | empieza una escena |
+| `-> puerto` · `-> fin` | salta a esa escena · acaba la historia |
+| `* Me voy` · `* Me voy [si dinero > 3] -> puerto` | una respuesta. Debajo, con sangría, lo que pasa al elegirla. Con `[si ...]`, solo sale si se cumple |
+| `# ...` | un comentario |
+| `@titulo` · `@autor` · `@carpeta dibujos` | al principio: el título, quién la ha hecho y otra carpeta donde buscar |
+| `@personaje lia "Lía" #ff9ac0` | quién es: cómo se escribe en el guion, cómo sale en pantalla y su color |
+| `@fondo playa` · `@fondo #203050` | cambia el fondo por una imagen o un color. Detrás, `fundido 2` (segundos) o `corte` |
+| `@ilustracion ola` · `@ilustracion nada` | una imagen a toda pantalla, que se queda en la galería · la quita |
+| `@entra lia alegre izquierda` · `@mueve lia 30` · `@gesto lia triste` · `@sale lia` · `@sale todos` | los personajes. El sitio es `izquierda`, `centro`, `derecha` o de 0 a 100; sin él se reparten |
+| `@musica olas` · `@sonido puerta` · `@voz lia_01` | suenan; `volumen 0.5` detrás. `@musica nada` la calla |
+| `@espera 1.5` · `@temblor` · `@temblor 12` | para un momento · sacude la pantalla |
+| `@pon amistad = 2` · `@pon amistad + 1` · `@pon llave` | apunta un valor · suma (o resta) · dice que sí |
+| `@si ...` · `@sino si ...` · `@sino` | lo que va debajo con sangría, solo si se cumple |
+| `@pregunta nombre ¿Cómo te llamas?` | quien juega escribe algo, y queda en `nombre` |
+| `@evento dados 2` | deja paso al código del juego (abajo) |
+| `@final "Con churros"` | acaba y apunta ese final |
+
+En las cuentas valen `+ - * /`, `= != < > <= >=`, `y`, `o`, `no`, `sí`, paréntesis, números y textos entre
+comillas. Lo que no se ha apuntado nunca vale 0. Dentro de lo que se dice: `{nombre}` o `{dinero * 2}`
+pone su valor, `[pausa 0.5]` se calla un momento, `[color #ff0000]así[/color]`, `[lento]así[/lento]` y
+`[tiembla]así[/tiembla]`.
+
+**Dibujos y sonidos.** Van por su nombre, sin carpeta ni extensión. Se buscan junto al guion y en `arte`,
+`imagenes`, `sonidos`, `musica`, `voces` y `recursos`. El de un personaje es `lia_alegre.png` (o
+`lia/alegre.png`), y si no hay, `lia.png`. **Lo que falta no para la historia**: el fondo sale con su
+nombre y el personaje es una silueta, así que se puede escribir entera antes de dibujar nada.
+
+| Función | Qué hace |
+|---|---|
+| `cargar(ruta[, opciones])` | lee la historia y la deja en la portada. Opciones, abajo |
+| `jugar()` | en cada fotograma: la mueve y la dibuja |
+| `empezar([escena])` | desde el principio, o desde esa escena |
+| `evento()` · `datos()` · `seguir([valor])` | el `@evento` que espera al juego, o `nulo` · lo que lleva detrás · continúa la historia, con `valor` en `resultado` |
+| `valor(nombre)` · `poner(nombre, valor)` | lee y cambia lo que apunta la historia |
+| `escena()` · `terminada()` · `final()` | en cuál va · si ha acabado · qué final ha salido |
+| `volver()` · `guardar(hueco)` · `recuperar(hueco)` | una frase atrás · guarda y carga en ese hueco. Devuelven `falso` si no se puede (`guardar` no devuelve nada) |
+| `revisar(ruta)` | los problemas del guion: `[{"tipo", "linea", "mensaje"}]` |
+| `resumen(ruta)` | qué hay en él: `titulo`, `autor`, `palabras`, `personajes`, `escenas` (con `va`, a cuáles lleva), `finales`, `ilustraciones`, `nombres` y `problemas` |
+
+Opciones de `cargar`: `fuente` y `letra` (un `.ttf` y su tamaño), `color`, `caja` y `acento` (colores),
+`lineas` (las que caben en la caja), `velocidad` (letras por segundo), `alto_personajes` (de 0 a 1),
+`personajes_apagados` (`falso`: quien no habla no se oscurece), `portada` (una imagen), `barra` (`falso`: sin
+los botones de debajo), `menu` (`falso`: sin portada ni menús, para meter una historia en otro juego) y
+`guardado` (el nombre de sus partidas; conviene si hay más de una historia).
+
+**Idiomas.** Todo lo que se dice pasa por `juego.traducir`, así que basta con un `idiomas/en.txt` con las
+frases del guion tal cual y su traducción.
+
+**Un minijuego en medio.** La historia se para en `@evento` y el código toma el mando:
+
+```lince
+historia.jugar()
+si historia.evento() == "dados" {
+    juego.texto("Pulsa D para tirar", 40, 40)
+    si juego.tecla_pulsada("d") { historia.seguir(matematica.aleatorio(1, 6)) }
+}
+```
+
+**Teclas.** Seguir: espacio, Intro, clic, dedo o A. Volver: rueda arriba, RePág o LB. Menú: Esc, botón
+derecho o B. H, el historial; A, automático; S o RB, saltar lo leído (o Ctrl, mientras se pulsa); Tab o X,
+quitar la caja para ver el dibujo. Todo lo leído se recuerda de una partida a otra.
+
+`lince comprobar faro.historia` dice lo que está mal (una escena que no existe, un `@si` a medias) y lo que
+falta (dibujos, sonidos, escenas a las que no se llega). También lo mira al comprobar el juego que la
+carga. Y al compilarlo o repartirlo, el guion va dentro con los dibujos y sonidos que nombra. Para probar
+una escena sin pasar por las anteriores: `LINCE_HISTORIA_ESCENA=puerto lince juego.lince`; y desde una línea
+del guion, con el fondo y los personajes que tocan ahí, `LINCE_HISTORIA_LINEA=23`.
 
 ### `json`
 
@@ -2680,6 +2796,7 @@ salvo con `--estricto`:
 lince comprobar juego.lince              # los errores impiden arrancar; los avisos, no
 lince comprobar --estricto juego.lince   # sale con 1 si hay algún aviso (para la CI o una IA)
 lince comprobar --json juego.lince       # lo mismo, para que lo lea otro programa
+lince comprobar faro.historia            # el guion de una novela visual (módulo historia)
 ```
 
 Con `--json` escribe `{"archivo", "ok", "errores", "avisos", "problemas"}`. Cada problema lleva `tipo`
