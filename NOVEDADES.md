@@ -5,7 +5,7 @@ apartado que le toca de este archivo.
 
 ## 2.15.0
 
-Novelas visuales. Solo añade.
+Novelas visuales y vídeos. Solo añade.
 
 - **Módulo `historia`**: la historia se escribe en un `.historia`, un texto que se lee como un guion de
   teatro (quién habla, qué se ve, qué se puede elegir). Lince pone la portada, seis huecos para guardar,
@@ -16,6 +16,8 @@ Novelas visuales. Solo añade.
 - **`lince comprobar` lee los `.historia`**: escenas que no existen, condiciones a medias, dibujos que
   faltan y escenas a las que no se llega. También cuando comprueba el juego que la carga.
 - **`lince compilar` y `lince repartir`** meten dentro el guion con los dibujos y sonidos que nombra.
+- **Vídeos**: `juego.video` reproduce `.mpg` (MPEG-1), con su sonido. En una historia, `@video intro` lo pone a toda
+  pantalla, y un `.mpg` vale como fondo que se repite. Va dentro del juego al compilarlo y repartirlo.
 - Ejemplo nuevo: `17_novela`.
 
 ## 2.14.0

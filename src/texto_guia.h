@@ -128,7 +128,7 @@ static const char TEXTO_GUIA[] =
     "- **Mapas:** `mapa.crear`, `mapa.tiled`, `mapa.mover` (chocar con las paredes), `mapa.camino`\n"
     "- **Física:** `fisica.mundo`, `fisica.cuerpo`, `fisica.avanzar`\n"
     "- **Enemigos:** `pensar`, `seguir`, `huir`, `patrullar`, `en_grupo`\n"
-    "- **Aspecto:** `camara`, `particulas`, `temblor`, `luz` (con sombras: `\"muros\"`), `filtro`, `suavizar`, `animador`, `huesos`\n"
+    "- **Aspecto:** `camara`, `particulas`, `temblor`, `luz` (con sombras: `\"muros\"`), `filtro`, `suavizar`, `animador`, `huesos`, `video`\n"
     "- **Varios jugadores en red:** el módulo `red` (`lince guia red`)\n"
     "- **Novelas visuales, historias con decisiones:** el módulo `historia`; el guion va en un `.historia` (`lince guia historia`)\n"
     "- **Partida:** `guardar_partida`, `cargar_partida` · **Idiomas:** `traducir`\n"

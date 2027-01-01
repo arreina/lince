@@ -165,6 +165,8 @@ typedef struct { int modo; unsigned char color[3]; double escala;
 typedef struct { void *tex; unsigned version; int ancho, alto; char *ruta; long long mtime, tam;
                  unsigned char *px; int origen; JgReceta receta; JgPreparar prep;
                  unsigned char *alfa; } JgImagen;   /* alfa: la transparencia de las de archivo, para el destello */
+/* Un vídeo: se dibuja en una imagen y suena como un sonido; v es NULL cuando se ha acabado de usar */
+typedef struct { Video *v; int imagen, sonido; double duracion; char *ruta; } JgVideo;
 typedef struct { short *datos; int muestras; char *ruta; long long mtime, tam; } JgSonido;   /* muestras por canal */
 typedef struct {
     const short *datos; int muestras, bucle, activa, id;
@@ -183,6 +185,7 @@ static const char *const JG_NOMBRES_GRUPO[] = {"efectos", "musica", "voces", NUL
 
 #define JG_MAX_IMAGENES 1024
 #define JG_MAX_SONIDOS  256
+#define JG_MAX_VIDEOS   64
 #define JG_VOCES        32
 #define JG_MANDOS       4
 #define JG_BOTONES      15
@@ -313,6 +316,8 @@ static struct {
     int nimagenes;
     JgSonido sonidos[JG_MAX_SONIDOS];
     int nsonidos;
+    JgVideo videos[JG_MAX_VIDEOS];
+    int nvideos;
     JgVoz voces[JG_VOCES];
     /* amortiguar() general: lo que no es "nitido" pasa por aquí */
     float amort, amort_obj, amort_rampa, lp[2];
@@ -1037,6 +1042,8 @@ static void jg_cerrar_todo(void) {
     memset(_jgs.voces, 0, sizeof _jgs.voces);
     for (int i = 0; i < _jgs.nsonidos; i++) { free(_jgs.sonidos[i].datos); free(_jgs.sonidos[i].ruta); }
     _jgs.nsonidos = 0;
+    for (int i = 0; i < _jgs.nvideos; i++) { video_cerrar(_jgs.videos[i].v); free(_jgs.videos[i].ruta); }
+    _jgs.nvideos = 0;
     for (int i = 0; i < _jgs.nmapas; i++) jg_mapa_liberar(&_jgs.mapas[i]);
     _jgs.nmapas = 0;
     for (int i = 0; i < _jgs.ntiled; i++) jg_tiled_liberar(&_jgs.tiled[i]);
@@ -2802,6 +2809,33 @@ static char *jg_ogg_estereo(const char *bytes, size_t largo, int *frecuencia, si
     return (char *)est;
 }
 
+/* Pasa un sonido estéreo de 16 bits a la frecuencia de Lince; 0 si no hay memoria (y lo libera) */
+static int jg_a_frecuencia(char **entrada, int *cuantas, int freq) {
+    char *buf = *entrada;
+    int origen = *cuantas;
+    if (freq != JG_FRECUENCIA && origen > 1 && freq > 0) {
+        const short *ent = (const short *)buf;
+        int destino = (int)((long long)origen * JG_FRECUENCIA / freq);
+        short *sal = malloc((size_t)destino * JG_CANALES * sizeof(short) + 4);
+        if (!sal) { free(buf); return 0; }
+        double paso = (double)freq / JG_FRECUENCIA;
+        for (int i = 0; i < destino; i++) {
+            double t = i * paso;
+            int j = (int)t;
+            double f = t - j;
+            if (j >= origen - 1) { j = origen - 2; f = 1; }
+            for (int c = 0; c < JG_CANALES; c++)
+                sal[i * JG_CANALES + c] = (short)(ent[j * JG_CANALES + c] * (1 - f) + ent[(j + 1) * JG_CANALES + c] * f);
+        }
+        free(buf);
+        buf = (char *)sal;
+        origen = destino;
+    }
+    *entrada = buf;
+    *cuantas = origen;
+    return 1;
+}
+
 /* Carga un WAV u OGG (del disco o del ejecutable empaquetado) en el formato de Lince */
 static int jg_cargar_wav(const char *ruta, short **datos, int *muestras, char *error, size_t max) {
     size_t largo = 0;
@@ -2855,24 +2889,7 @@ static int jg_cargar_wav(const char *ruta, short **datos, int *muestras, char *e
 remuestrear:
     if (!buf) { snprintf(error, max, "sin memoria"); return 0; }
     int origen = (int)(leido / (sizeof(short) * JG_CANALES));
-    if (spec.freq != JG_FRECUENCIA && origen > 1 && spec.freq > 0) {
-        const short *ent = (const short *)buf;
-        int destino = (int)((long long)origen * JG_FRECUENCIA / spec.freq);
-        short *sal = malloc((size_t)destino * JG_CANALES * sizeof(short) + 4);
-        if (!sal) { free(buf); snprintf(error, max, "sin memoria"); return 0; }
-        double paso = (double)spec.freq / JG_FRECUENCIA;
-        for (int i = 0; i < destino; i++) {
-            double t = i * paso;
-            int j = (int)t;
-            double f = t - j;
-            if (j >= origen - 1) { j = origen - 2; f = 1; }
-            for (int c = 0; c < JG_CANALES; c++)
-                sal[i * JG_CANALES + c] = (short)(ent[j * JG_CANALES + c] * (1 - f) + ent[(j + 1) * JG_CANALES + c] * f);
-        }
-        free(buf);
-        buf = (char *)sal;
-        origen = destino;
-    }
+    if (!jg_a_frecuencia(&buf, &origen, spec.freq)) { snprintf(error, max, "sin memoria"); return 0; }
     *datos = (short *)buf;
     *muestras = origen;
     return 1;
@@ -3336,6 +3353,96 @@ static int jg_nueva_imagen(const char *nombre, unsigned char *rgba, int ancho, i
     _jgs.imagenes[k].px = rgba;
     _jgs.imagenes[k].origen = -1;
     return k;
+}
+
+/* _video_abrir(ruta): el vídeo, parado al principio: {"video", "imagen", "ancho",
+   "alto", "duracion", "ruta"} y, si lleva sonido, "sonido". Con esas claves vale
+   en dibujar() y en reproducir(). */
+static Valor *fn_jg_video_abrir(Valor **a, int n) {
+    JG_ABIERTA();
+    if (n < 1 || a[0]->tipo != VAL_TEXTO) return jg_error("ErrorTipo", "video.abrir() espera la ruta de un vídeo .mpg");
+    const char *ruta = a[0]->texto;
+    char msg[700];
+    int k = -1;
+    for (int i = 0; i < _jgs.nvideos; i++) if (!strcmp(_jgs.videos[i].ruta, ruta)) k = i;
+    if (k >= 0 && _jgs.videos[k].v) video_rebobinar(_jgs.videos[k].v);
+    else {
+        if (k < 0 && _jgs.nvideos == JG_MAX_VIDEOS) return jg_error("ErrorJuego", "demasiados vídeos cargados");
+        size_t largo = 0;
+        char *bytes = interprete_leer_bytes(ruta, &largo);
+        if (!bytes) { snprintf(msg, sizeof msg, "no se encuentra el vídeo '%s'", ruta); return jg_error("ErrorJuego", msg); }
+        int w, h;
+        double dura;
+        Video *v = video_abrir((unsigned char *)bytes, largo, &w, &h, &dura);
+        if (!v) {
+            snprintf(msg, sizeof msg, "no se pudo leer el vídeo '%s': Lince lee .mpg (MPEG-1 con sonido MP2). Para convertir otro: "
+                     "ffmpeg -i otro.mp4 -c:v mpeg1video -q:v 4 -c:a mp2 -f mpeg nuevo.mpg", ruta);
+            return jg_error("ErrorJuego", msg);
+        }
+        if (k < 0) {
+            unsigned char *px = calloc((size_t)w * h, 4);
+            snprintf(msg, sizeof msg, "<vídeo %s>", ruta);
+            int im = px ? jg_nueva_imagen(msg, px, w, h) : -1;
+            if (im < 0) { video_cerrar(v); return jg_error("ErrorJuego", "no se pudo preparar el vídeo"); }
+            int freq = 0, muestras = 0, son = -1;
+            short *s = _jgs.nsonidos < JG_MAX_SONIDOS ? video_sonido(v, &freq, &muestras) : NULL;
+            char *buf = (char *)s;
+            if (buf && jg_a_frecuencia(&buf, &muestras, freq)) {
+                son = _jgs.nsonidos++;
+                memset(&_jgs.sonidos[son], 0, sizeof _jgs.sonidos[son]);
+                _jgs.sonidos[son].datos = (short *)buf;
+                _jgs.sonidos[son].muestras = muestras;
+                _jgs.sonidos[son].ruta = strdup(msg);
+            }
+            k = _jgs.nvideos++;
+            _jgs.videos[k] = (JgVideo){ NULL, im, son, dura, strdup(ruta) };
+        } else if (w != _jgs.imagenes[_jgs.videos[k].imagen].ancho || h != _jgs.imagenes[_jgs.videos[k].imagen].alto) {
+            video_cerrar(v);                         /* lo han cambiado por otro mientras se jugaba */
+            return jg_error("ErrorJuego", "el vídeo ha cambiado de tamaño: vuelve a empezar el juego");
+        }
+        _jgs.videos[k].v = v;
+    }
+    const JgVideo *j = &_jgs.videos[k];
+    Valor *d = jg_imagen_valor(j->imagen);
+    valor_diccionario_agregar(d, "ruta", valor_texto(ruta));
+    valor_diccionario_agregar(d, "video", valor_numero(k));
+    valor_diccionario_agregar(d, "duracion", valor_numero(j->duracion));
+    if (j->sonido >= 0) valor_diccionario_agregar(d, "sonido", valor_numero(j->sonido));
+    return d;
+}
+
+/* _video_hasta(v, t): su imagen pasa a ser la del segundo t. Falso si ya se ha acabado */
+static Valor *fn_jg_video_hasta(Valor **a, int n) {
+    JG_ABIERTA();
+    int k = n > 0 ? jg_id_de(a[0], "video") : -1;
+    double t;
+    if (k < 0 || k >= _jgs.nvideos) return jg_error("ErrorTipo", "video.dibujar() espera un vídeo de juego.video.abrir()");
+    if (!jg_num(a, n, 1, &t, "_video_hasta")) return valor_nulo();
+    JgVideo *j = &_jgs.videos[k];
+    if (!j->v) return valor_booleano(0);
+    JgImagen *im = &_jgs.imagenes[j->imagen];
+    int r = video_hasta(j->v, t, im->px);
+    if (r == 1 && im->tex) {
+        if (!_jg.UpdateTexture || _jg.UpdateTexture(im->tex, NULL, im->px, im->ancho * 4) != 0) {
+            void *tex = jg_textura_rgba(im->px, im->ancho, im->alto);      /* sin UpdateTexture: otra */
+            if (tex) { _jg.DestroyTexture(im->tex); jg_poner_textura(im, tex); }
+        }
+        im->version = ++_jg_version_tex;
+    }
+    return valor_booleano(r >= 0);
+}
+
+/* _video_rebobinar(v) y _video_cerrar(v): al principio, y soltar lo que ocupa (la última imagen se queda) */
+static Valor *fn_jg_video_rebobinar(Valor **a, int n) {
+    int k = n > 0 ? jg_id_de(a[0], "video") : -1;
+    if (k >= 0 && k < _jgs.nvideos && _jgs.videos[k].v) video_rebobinar(_jgs.videos[k].v);
+    return valor_nulo();
+}
+
+static Valor *fn_jg_video_cerrar(Valor **a, int n) {
+    int k = n > 0 ? jg_id_de(a[0], "video") : -1;
+    if (k >= 0 && k < _jgs.nvideos) { video_cerrar(_jgs.videos[k].v); _jgs.videos[k].v = NULL; }
+    return valor_nulo();
 }
 
 /* Al abrir la ventana: las imágenes que se cargaron sin ella (solo píxeles)
@@ -9311,6 +9418,10 @@ static void cargar_juego(Entorno *entorno) {
         {"colision",        fn_jg_colision,        -1},
         {"caja",            fn_jg_caja,            -1},
         {"imagen",          fn_jg_imagen,           1},
+        {"_video_abrir",    fn_jg_video_abrir,      1},
+        {"_video_hasta",    fn_jg_video_hasta,      2},
+        {"_video_rebobinar", fn_jg_video_rebobinar, 1},
+        {"_video_cerrar",   fn_jg_video_cerrar,     1},
         {"dibujar",         fn_jg_dibujar,         -1},
         {"sprite",          fn_jg_sprite,           2},
         {"hoja",            fn_jg_hoja,            -1},
@@ -9428,4 +9539,7 @@ static void cargar_juego(Entorno *entorno) {
         {"punto", "punto_esqueleto"}, {"acabada", "acabada_esqueleto"}, {NULL, NULL}};
     jg_parte(mod, "mapa", MAPA);
     jg_parte(mod, "huesos", HUESOS);
+    static const char *const VIDEO[][2] = {
+        {"abrir", "abrir_video"}, {"dibujar", "dibujar_video"}, {"avanzar", "avanzar_video"}, {"acabado", "video_acabado"}, {"parar", "parar_video"}, {NULL, NULL}};
+    jg_parte(mod, "video", VIDEO);
 }

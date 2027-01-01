@@ -160,6 +160,7 @@
 <div class="grupo"><a href="#entrada" class="sec">Entrada</a><a href="#entrada-0" class="sub">Teclas y ratón</a><a href="#entrada-1" class="sub">Acciones: teclado y mando a la vez</a><a href="#entrada-2" class="sub">Escribir un nombre</a></div>
 <div class="grupo"><a href="#movil" class="sec">Móvil</a><a href="#movil-0" class="sub">El mando de la pantalla táctil</a><a href="#movil-1" class="sub">Dedos, vibrar e inclinar</a><a href="#movil-2" class="sub">Deslizar el dedo</a><a href="#movil-3" class="sub">¿Hay conexión?</a><a href="#movil-4" class="sub">Anuncios recompensados</a><a href="#movil-5" class="sub">Compras en Google Play</a></div>
 <div class="grupo"><a href="#sonido" class="sec">Sonido</a><a href="#sonido-0" class="sub">Efectos sin archivos</a><a href="#sonido-1" class="sub">Sonidos y música de archivos</a><a href="#sonido-2" class="sub">Grupos de volumen, sonido con sitio y fundidos</a></div>
+<div class="grupo"><a href="#video" class="sec">Vídeo</a><a href="#video-0" class="sub">Una presentación</a></div>
 <div class="grupo"><a href="#movimiento" class="sec">Movimiento</a><a href="#movimiento-0" class="sub">Movimiento suave</a></div>
 <div class="grupo"><a href="#camara" class="sec">Cámara</a><a href="#camara-0" class="sub">Cámara y temblor</a><a href="#camara-1" class="sub">Zoom, giro y pantalla partida</a></div>
 <div class="grupo"><a href="#choques" class="sec">Choques</a><a href="#choques-0" class="sub">¿Se tocan?</a></div>
@@ -720,6 +721,15 @@ juego.mover_voz(motor, <span class="n">700</span>, <span class="n">200</span>)  
 juego.musica(<span class="s">&quot;musica/pelea.ogg&quot;</span>, {<span class="s">&quot;fundido&quot;</span>: <span class="n">2</span>})                   <span class="c"># la del bosque se va en 2 segundos</span>
 juego.detener(motor, <span class="n">0.5</span>)
 juego.cambiar_voz(motor, {<span class="s">&quot;tono&quot;</span>: <span class="n">1.2</span>, <span class="s">&quot;fundido&quot;</span>: <span class="n">0.3</span>})            <span class="c"># devuelve si sigue sonando</span></code></pre></div></article></section>
+<section id="video"><h2>Vídeo</h2><article class="ej" id="video-0"><h3>Una presentación</h3><p class="nota"><code>juego.video.abrir(ruta)</code> lee un vídeo <code>.mpg</code> (MPEG-1). Empieza, y suena, la primera vez que se dibuja. Con <code>&quot;repetir&quot;: verdadero</code> y <code>&quot;volumen&quot;: 0</code> sirve de fondo que se mueve.</p><p class="nota">Para convertir un <code>.mp4</code>: <code>ffmpeg -i otro.mp4 -c:v mpeg1video -q:v 4 -c:a mp2 -f mpeg intro.mpg</code>. En una novela visual basta con una línea en el guion: <code>@video intro</code>.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
+
+juego.abrir(<span class="s">&quot;Mi juego&quot;</span>, <span class="n">1280</span>, <span class="n">720</span>)
+<span class="k">sea</span> intro = juego.video.abrir(<span class="s">&quot;intro.mpg&quot;</span>)
+<span class="k">mientras</span> juego.abierto() <span class="k">y</span> <span class="k">no</span> juego.video.acabado(intro) {
+    juego.video.dibujar(intro, <span class="n">0</span>, <span class="n">0</span>, {<span class="s">&quot;ancho&quot;</span>: juego.ancho(), <span class="s">&quot;alto&quot;</span>: juego.alto()})
+    <span class="k">si</span> juego.tecla_pulsada(<span class="s">&quot;espacio&quot;</span>) { juego.video.parar(intro) }      <span class="c"># saltárselo</span>
+    juego.presentar()
+}</code></pre></div></article></section>
 <section id="movimiento"><h2>Movimiento</h2><article class="ej" id="movimiento-0"><h3>Movimiento suave</h3><p class="nota"><code>juego.suavizar(desde, hasta, segundos, inicio, curva)</code> da el valor que toca ahora en un cambio que empezó en <code>inicio</code> (un <code>juego.tiempo()</code>): para que un menú entre desde un lado o un título caiga y rebote. Las curvas: <code>&quot;lineal&quot;</code>, <code>&quot;suave&quot;</code>, <code>&quot;entrar&quot;</code>, <code>&quot;salir&quot;</code>, <code>&quot;rebote&quot;</code>, <code>&quot;elastico&quot;</code> y <code>&quot;atras&quot;</code>. <code>juego.curva(nombre, t)</code> da la curva tal cual, como en esta gráfica.</p><p class="nota"><code>juego.acercar(actual, objetivo, rapidez)</code> da un paso hacia el objetivo, más largo cuanto más lejos: una cámara que sigue al jugador sin tirones.</p><div class="codigo"><button class="copiar" aria-label="Copiar">copiar</button><pre><code><span class="k">importar</span> <span class="s">&quot;juego&quot;</span>
 
 juego.abrir(<span class="s">&quot;Curvas&quot;</span>, <span class="n">480</span>, <span class="n">270</span>)

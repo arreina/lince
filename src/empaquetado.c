@@ -225,7 +225,7 @@ static void anadir_de_mapa(const char *ruta) {
    puede ser un archivo que el juego escribe (récords), y empaquetado taparía la
    versión del disco. */
 static int es_medio(const char *ext) {
-    static const char *const MEDIOS[] = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga", ".wav", ".ogg", ".ttf", ".otf",
+    static const char *const MEDIOS[] = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga", ".wav", ".ogg", ".mpg", ".ttf", ".otf",
                                           ".tmx", ".tmj", NULL };
     for (int k = 0; MEDIOS[k]; k++) {
         const char *a = ext, *b = MEDIOS[k];
