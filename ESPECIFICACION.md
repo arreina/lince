@@ -1319,7 +1319,7 @@ Aquí no hay nadie.
 | `lia: Hola.` · `lia triste: Hola.` | lo dice un personaje; con un gesto, además cambia de cara |
 | `== puerto` | empieza una escena |
 | `-> puerto` · `-> fin` | salta a esa escena · acaba la historia |
-| `* Me voy` · `* Me voy si dinero > 3 -> puerto` | una respuesta. Debajo, con sangría, lo que pasa al elegirla. Con `si`, solo sale si se cumple |
+| `* Me voy` · `* Me voy [si dinero > 3] -> puerto` | una respuesta. Debajo, con sangría, lo que pasa al elegirla. Con `[si ...]`, solo sale si se cumple |
 | `# ...` | un comentario |
 | `@titulo` · `@autor` · `@carpeta dibujos` | al principio: el título, quién la ha hecho y otra carpeta donde buscar |
 | `@personaje lia "Lía" #ff9ac0` | quién es: cómo se escribe en el guion, cómo sale en pantalla y su color |
@@ -1382,7 +1382,8 @@ quitar la caja para ver el dibujo. Todo lo leído se recuerda de una partida a o
 `lince comprobar faro.historia` dice lo que está mal (una escena que no existe, un `@si` a medias) y lo que
 falta (dibujos, sonidos, escenas a las que no se llega). También lo mira al comprobar el juego que la
 carga. Y al compilarlo o repartirlo, el guion va dentro con los dibujos y sonidos que nombra. Para probar
-una escena sin pasar por las anteriores: `LINCE_HISTORIA_ESCENA=puerto lince juego.lince`.
+una escena sin pasar por las anteriores: `LINCE_HISTORIA_ESCENA=puerto lince juego.lince`; y desde una línea
+del guion, con el fondo y los personajes que tocan ahí, `LINCE_HISTORIA_LINEA=23`.
 
 ### `json`
 

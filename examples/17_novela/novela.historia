@@ -43,7 +43,7 @@ conductor: Billetes.[pausa 0.5] Se paga con un recuerdo.
     @pon pago = "lista"
     conductor serio: Leche, huevos, pilas. [pausa 0.4]Pase, pero de pie.
 * No subes -> farola
-* Invitas a Vera si confianza > 1 -> juntos
+* Invitas a Vera [si confianza > 1] -> juntos
 
 vera: Bueno. Pues aquí nos despedimos, {nombre}.
 @sale vera

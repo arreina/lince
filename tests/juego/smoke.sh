@@ -1172,6 +1172,18 @@ PY4
 [ $? -eq 0 ] && [ -f g43/historia_1.json ] && ok "historia: el menú se abre con Escape y guarda en el hueco 1" || mal "historia: el menú no guarda"
 (cd h && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g44" LINCE_JUEGO_FOTOGRAMAS=5 LINCE_HISTORIA_ESCENA=nada "$LINCE" novela.lince) 2>&1 \
     | grep -q 'no hay ninguna escena "nada"' && ok "historia: LINCE_HISTORIA_ESCENA empieza por esa escena" || mal "historia: LINCE_HISTORIA_ESCENA"
+cat > h/linea.lince <<'H'
+importar "juego"
+importar "historia"
+juego.abrir("linea", 640, 360)
+historia.cargar("cuento.historia")
+escribir("{historia.escena()} {historia.valor("puntos")} {historia.evento()}")
+H
+for caso in "17 casa 1 dado" "28 calle 1 nulo" "24 nunca 2 nulo"; do
+    set -- $caso
+    r="$(cd h && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LINCE_JUEGO_GUARDADO="$T/g46" LINCE_HISTORIA_LINEA=$1 "$LINCE" linea.lince 2>&1)"
+    [ "$(echo $r)" = "$2 $3 $4" ] && ok "historia: LINCE_HISTORIA_LINEA=$1 llega a $2" || mal "historia: línea $1: $r"
+done
 # lince comprobar lee los guiones; compilar mete dentro el guion con sus dibujos, y solo los que usa
 (cd "$DIR" && "$LINCE" comprobar historia/mal.historia) > salida51.txt 2>&1
 [ $? -eq 1 ] && grep -q 'Error en línea 4' salida51.txt && ok "comprobar lee un .historia" || mal "comprobar con un .historia"

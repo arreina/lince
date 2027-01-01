@@ -13,7 +13,7 @@ ana: Hola, [color #ff0000]tú[/color].
 * Saludar
     ana triste: ¡Hola! Llevas {puntos * 10}.
     @pon puntos + 3
-* Secreto si puntos > 50 -> nunca
+* Secreto [si puntos > 50] -> nunca
 @evento dado 1 6
 Ha salido {resultado}.
 @si resultado = 4 y no mojado

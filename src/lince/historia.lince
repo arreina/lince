@@ -461,6 +461,9 @@ funcion _respuestas(numero sangria): nulo {
             t = t.extraer(0, c).recortar()
         }
         si t == "" { _problema(l["n"], verdadero, "Falta el texto de la respuesta: * Lo que se elige") }
+        si cond == nulo y t.posicion(" si ") >= 0 y (t.posicion(">") >= 0 o t.posicion("<") >= 0 o t.posicion("=") >= 0) {
+            _problema(l["n"], falso, "¿«{t}» lleva una condición? Va entre corchetes: * Me voy [si dinero > 3]")
+        }
         _mirar_texto(t, l["n"])
         elige["respuestas"].agregar({"texto": t, "si": cond, "ir": _sigue(), "linea": l["n"]})
         si _p["i"] < _p["lineas"].longitud() y _p["lineas"][_p["i"]]["s"] > sangria { _bloque(_p["lineas"][_p["i"]]["s"]) }
@@ -971,6 +974,8 @@ funcion cargar(cualquiera ruta, cualquiera opciones = nulo): nulo {
     _capa = nulo
     _e = nulo
     # LINCE_HISTORIA_ESCENA: empezar por esa escena, sin portada (el IDE lo usa en «Probar desde aquí»)
+    sea linea = sistema.entorno("LINCE_HISTORIA_LINEA", "")
+    si linea != nulo y linea.es_numero() y _ir_a_linea(a_numero(linea)) { devolver nulo }
     sea desde = sistema.entorno("LINCE_HISTORIA_ESCENA", "")
     si desde != "" y desde != nulo { empezar(desde) } sino si _con_menu() { _fase = "portada" } sino { empezar() }
 }
@@ -1007,6 +1012,92 @@ funcion empezar(cualquiera escena = nulo): nulo {
     _fase = "historia"
     _v = {"fondo_antes": nulo, "fondo_desde": -99, "fondo_dura": 0, "gente": {}, "se_van": [], "hasta": 0}
     _avanzar()
+}
+
+# LINCE_HISTORIA_LINEA: como si se hubiera jugado hasta esa línea del guion, por
+# el camino más corto, con el fondo y los personajes que tocan (el IDE lo usa
+# para enseñar lo que se está escribiendo). Falso si no se llega de ninguna forma.
+funcion _ir_a_linea(numero linea): logico {
+    sea pasos = _h["pasos"]
+    sea meta = -1
+    para (i = 0; i < pasos.longitud(); i++) {
+        si pasos[i]["linea"] >= linea y (meta < 0 o pasos[i]["linea"] < pasos[meta]["linea"]) y pasos[i]["op"] != "salto" { meta = i }
+    }
+    si meta < 0 { devolver falso }
+    sea camino = _camino(0, meta)
+    si camino.longitud() == 0 { camino = _camino(_seccion_de(meta)["paso"], meta) }
+    empezar()
+    _fase = "historia"
+    _e["valores"] = {}
+    _e["gente"] = {}
+    _e["fondo"] = nulo
+    _e["ilustracion"] = nulo
+    _e["dicho"] = nulo
+    _v["gente"] = {}
+    _hist = []
+    _atras = []
+    _d = nulo
+    para cada numero p en camino {
+        sea s = pasos[p]
+        si s["op"] == "texto" {
+            si s["gesto"] != nulo y _e["gente"].contiene(s["quien"]) { _e["gente"][s["quien"]]["gesto"] = s["gesto"] }
+            si p != meta { _e["dicho"] = {"quien": s["quien"], "texto": _poner_valores(s["texto"])} }
+        }
+        si p != meta y s["op"] == "pregunta" { _e["valores"][s["que"]] = s["que"] }      # no se sabe: su nombre
+        si p != meta y ["pon", "fondo", "ilustracion", "musica", "entra", "mueve", "gesto", "sale"].contiene(s["op"]) { _hacer(s) }
+    }
+    _v["se_van"] = []
+    para cada texto k en _v["gente"] { _v["gente"][k]["desde"] = -99 }
+    _v["fondo_dura"] = 0
+    _e["paso"] = meta
+    _e["espera"] = nulo
+    _avanzar()
+    si _e["espera"] == "elegir" y _e["dicho"] != nulo { _decir(verdadero) }
+    devolver verdadero
+}
+
+# Los pasos del camino más corto de uno a otro, con los dos (vacío si no hay)
+funcion _camino(numero desde, numero hasta): lista {
+    sea de = {}
+    de[a_texto(desde)] = -1
+    sea cola = [desde]
+    sea i = 0
+    mientras i < cola.longitud() {
+        sea p = cola[i]
+        i = i + 1
+        si p == hasta { romper }
+        sea s = _h["pasos"][p]
+        sea van = [p + 1]
+        elegir s["op"] {
+            caso "ir" { van = [s["a"]] }
+            caso "salto" { van = [s["a"]] }
+            caso "si" { van = [p + 1, s["no"]] }
+            caso "elegir" {
+                van = []
+                sea siempre = falso          # ¿hay alguna que salga siempre? Si no, puede pasar de largo
+                para cada diccionario r en s["respuestas"] {
+                    van.agregar(r["ir"])
+                    si r["si"] == nulo { siempre = verdadero }
+                }
+                si no siempre { van.agregar(s["despues"]) }
+            }
+            caso "final" { van = [] }
+            caso "fin" { van = [] }
+        }
+        para cada numero q en van {
+            si q >= _h["pasos"].longitud() o de.contiene(a_texto(q)) { continuar }
+            de[a_texto(q)] = p
+            cola.agregar(q)
+        }
+    }
+    si no de.contiene(a_texto(hasta)) { devolver [] }
+    sea r = []
+    sea p = hasta
+    mientras p != -1 {
+        r.insertar(0, p)
+        p = de[a_texto(p)]
+    }
+    devolver r
 }
 
 # seguir([valor]): cuando acaba un @evento, para que la historia continúe.
